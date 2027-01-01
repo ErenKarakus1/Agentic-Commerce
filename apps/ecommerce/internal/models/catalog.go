@@ -66,3 +66,10 @@ type PaymentConfirmationRequest struct {
 	AmountCents      int64  `json:"amount_cents"`
 	Currency         string `json:"currency"`
 }
+
+type OrderPaymentDetails struct {
+	ID         int64  `json:"id"`
+	Status     string `json:"status"`
+	TotalCents int64  `json:"total_cents"`
+	Currency   string `json:"currency"`
+}

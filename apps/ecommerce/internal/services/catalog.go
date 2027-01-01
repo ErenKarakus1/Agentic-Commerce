@@ -67,3 +67,10 @@ func (s *CatalogService) ConfirmOrderPayment(ctx context.Context, orderID int64,
 	}
 	return s.repository.ConfirmOrderPayment(ctx, orderID, req)
 }
+
+func (s *CatalogService) GetOrderPaymentDetails(ctx context.Context, orderID int64) (models.OrderPaymentDetails, error) {
+	if orderID <= 0 {
+		return models.OrderPaymentDetails{}, errors.New("order_id must be a positive integer")
+	}
+	return s.repository.GetOrderPaymentDetails(ctx, orderID)
+}

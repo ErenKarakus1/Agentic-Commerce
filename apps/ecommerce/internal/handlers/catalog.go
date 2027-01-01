@@ -24,7 +24,36 @@ func RegisterCatalogRoutes(router *gin.Engine, service *services.CatalogService,
 	api.GET("/products/:id", getProductHandler(service))
 	api.POST("/products", createProductHandler(service))
 	api.POST("/orders", createOrderHandler(service))
+	api.GET("/internal/orders/:id/payment-details", getOrderPaymentDetailsHandler(service, paymentServiceKey))
 	api.POST("/internal/orders/:id/payment-confirmation", confirmOrderPaymentHandler(service, paymentServiceKey))
+}
+
+func getOrderPaymentDetailsHandler(service *services.CatalogService, paymentServiceKey string) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		if paymentServiceKey == "" {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "payment service access is not configured"})
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(ctx.GetHeader("X-Payment-Service-Key")), []byte(paymentServiceKey)) != 1 {
+			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			return
+		}
+		orderID, err := strconv.ParseInt(ctx.Param("id"), 10, 64)
+		if err != nil || orderID <= 0 {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid order id"})
+			return
+		}
+		details, err := service.GetOrderPaymentDetails(ctx.Request.Context(), orderID)
+		if errors.Is(err, repository.ErrOrderNotFound) {
+			ctx.JSON(http.StatusNotFound, gin.H{"error": "order not found"})
+			return
+		}
+		if err != nil {
+			internalError(ctx, err)
+			return
+		}
+		ctx.JSON(http.StatusOK, details)
+	}
 }
 
 func getShopHandler(service *services.CatalogService) gin.HandlerFunc {

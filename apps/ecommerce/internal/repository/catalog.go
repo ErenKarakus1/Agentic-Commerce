@@ -264,3 +264,15 @@ WHERE id = $1`, orderID, reference)
 	}
 	return tx.Commit(ctx)
 }
+
+func (r *CatalogRepository) GetOrderPaymentDetails(ctx context.Context, orderID int64) (models.OrderPaymentDetails, error) {
+	var details models.OrderPaymentDetails
+	err := r.pool.QueryRow(ctx, `
+SELECT id, status, total_cents, trim(currency)
+FROM orders WHERE id = $1`, orderID).
+		Scan(&details.ID, &details.Status, &details.TotalCents, &details.Currency)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return models.OrderPaymentDetails{}, ErrOrderNotFound
+	}
+	return details, err
+}

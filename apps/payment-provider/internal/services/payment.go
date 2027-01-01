@@ -23,6 +23,10 @@ import (
 
 var ErrPaymentIntegrationNotConfigured = errors.New("ecommerce payment callback is not configured")
 var ErrPaymentCallbackFailed = errors.New("ecommerce payment callback failed")
+var ErrEcommerceOrderNotFound = errors.New("ecommerce order was not found")
+var ErrOrderNotAwaitingPayment = errors.New("ecommerce order is not awaiting payment")
+var ErrOrderAmountMismatch = errors.New("payment amount or currency does not match the ecommerce order")
+var ErrEcommerceOrderCheckFailed = errors.New("could not verify ecommerce order")
 
 type PaymentService struct {
 	tokens       *redisstore.TokenStore
@@ -50,6 +54,9 @@ func (s *PaymentService) CreatePayment(ctx context.Context, rawToken string, req
 		return models.Payment{}, redisstore.ErrInvalidAgentToken
 	}
 	req.Currency = strings.ToUpper(strings.TrimSpace(req.Currency))
+	if err := s.verifyEcommerceOrder(ctx, req); err != nil {
+		return models.Payment{}, err
+	}
 
 	tokenHash := sha256.Sum256([]byte(rawToken))
 	tokenRecord, err := s.tokens.ReservePayment(ctx, hex.EncodeToString(tokenHash[:]), req.AmountCents)
@@ -69,6 +76,37 @@ func (s *PaymentService) CreatePayment(ctx context.Context, rawToken string, req
 		return payment, fmt.Errorf("%w: %v", ErrPaymentCallbackFailed, err)
 	}
 	return s.payments.MarkPaymentSucceeded(ctx, payment.ID)
+}
+
+func (s *PaymentService) verifyEcommerceOrder(ctx context.Context, req models.CreatePaymentRequest) error {
+	url := s.ecommerceURL + "/api/v1/internal/orders/" + strconv.FormatInt(req.OrderID, 10) + "/payment-details"
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return fmt.Errorf("create ecommerce order lookup: %w", err)
+	}
+	request.Header.Set("X-Payment-Service-Key", s.ecommerceKey)
+	response, err := s.client.Do(request)
+	if err != nil {
+		return fmt.Errorf("lookup ecommerce order: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound {
+		return ErrEcommerceOrderNotFound
+	}
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		return fmt.Errorf("%w: ecommerce returned HTTP %d", ErrEcommerceOrderCheckFailed, response.StatusCode)
+	}
+	var order models.OrderPaymentDetails
+	if err := json.NewDecoder(response.Body).Decode(&order); err != nil {
+		return fmt.Errorf("%w: decode response: %v", ErrEcommerceOrderCheckFailed, err)
+	}
+	if order.Status != "pending_payment" {
+		return ErrOrderNotAwaitingPayment
+	}
+	if order.TotalCents != req.AmountCents || !strings.EqualFold(order.Currency, req.Currency) {
+		return ErrOrderAmountMismatch
+	}
+	return nil
 }
 
 func (s *PaymentService) confirmEcommerceOrder(ctx context.Context, payment models.Payment) error {
