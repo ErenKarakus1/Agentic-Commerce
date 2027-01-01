@@ -66,6 +66,27 @@ func (s *AgentService) CreatePurchase(ctx context.Context, req models.CreatePurc
 	return purchase, nil
 }
 
+func (s *AgentService) CreateScheduledPurchase(ctx context.Context, req models.CreateScheduledPurchaseRequest) (models.ScheduledPurchaseResponse, error) {
+	if err := validations.ValidateCreateScheduledPurchaseRequest(req); err != nil {
+		return models.ScheduledPurchaseResponse{}, err
+	}
+	if strings.TrimSpace(s.paymentToken) == "" {
+		return models.ScheduledPurchaseResponse{}, ErrPurchaseNotConfigured
+	}
+	if strings.TrimSpace(s.agentID) == "" {
+		return models.ScheduledPurchaseResponse{}, ErrAgentIdentityNotConfigured
+	}
+	order, err := s.catalog.CreateOrder(ctx, models.CreatePurchaseRequest{Items: req.Items})
+	if err != nil {
+		return models.ScheduledPurchaseResponse{}, err
+	}
+	payment, err := s.payments.CreateScheduledPayment(ctx, s.paymentToken, order, req.ScheduledAt)
+	if err != nil {
+		return models.ScheduledPurchaseResponse{Order: order}, fmt.Errorf("schedule payment for order %d failed: %w", order.ID, err)
+	}
+	return models.ScheduledPurchaseResponse{Order: order, Payment: payment}, nil
+}
+
 func (s *AgentService) PurchaseHistory(ctx context.Context) ([]models.PurchaseHistoryEntry, error) {
 	if strings.TrimSpace(s.agentID) == "" {
 		return nil, ErrAgentIdentityNotConfigured

@@ -3,6 +3,7 @@ package validations
 import (
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/models"
 )
@@ -36,6 +37,20 @@ func ValidateCreatePurchaseRequest(req models.CreatePurchaseRequest) error {
 			return errors.New("each product may appear only once in a purchase")
 		}
 		seen[item.ProductID] = struct{}{}
+	}
+	return nil
+}
+
+func ValidateCreateScheduledPurchaseRequest(req models.CreateScheduledPurchaseRequest) error {
+	if err := ValidateCreatePurchaseRequest(models.CreatePurchaseRequest{Items: req.Items}); err != nil {
+		return err
+	}
+	now := time.Now()
+	if !req.ScheduledAt.After(now) {
+		return errors.New("scheduled_at must be in the future")
+	}
+	if req.ScheduledAt.After(now.Add(365 * 24 * time.Hour)) {
+		return errors.New("scheduled_at cannot be more than one year away")
 	}
 	return nil
 }

@@ -52,6 +52,11 @@ type CreatePurchaseRequest struct {
 	Items []CreatePurchaseItemRequest `json:"items"`
 }
 
+type CreateScheduledPurchaseRequest struct {
+	Items       []CreatePurchaseItemRequest `json:"items"`
+	ScheduledAt time.Time                   `json:"scheduled_at"`
+}
+
 type OrderItem struct {
 	ProductID      int64  `json:"product_id"`
 	ShopID         int64  `json:"shop_id"`
@@ -71,13 +76,14 @@ type Order struct {
 }
 
 type Payment struct {
-	ID               int64  `json:"id"`
-	OrderID          int64  `json:"order_id"`
-	AgentID          string `json:"agent_id"`
-	PaymentReference string `json:"payment_reference"`
-	AmountCents      int64  `json:"amount_cents"`
-	Currency         string `json:"currency"`
-	Status           string `json:"status"`
+	ID               int64      `json:"id"`
+	OrderID          int64      `json:"order_id"`
+	AgentID          string     `json:"agent_id"`
+	PaymentReference string     `json:"payment_reference"`
+	AmountCents      int64      `json:"amount_cents"`
+	Currency         string     `json:"currency"`
+	Status           string     `json:"status"`
+	ScheduledAt      *time.Time `json:"scheduled_at,omitempty"`
 }
 
 type PurchaseResponse struct {
@@ -93,4 +99,9 @@ type PurchaseHistoryEntry struct {
 	Currency         string      `json:"currency"`
 	Items            []OrderItem `json:"items"`
 	PurchasedAt      time.Time   `json:"purchased_at"`
+}
+
+type ScheduledPurchaseResponse struct {
+	Order   Order   `json:"order"`
+	Payment Payment `json:"payment"`
 }

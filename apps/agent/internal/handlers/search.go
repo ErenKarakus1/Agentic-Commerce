@@ -16,7 +16,50 @@ import (
 func RegisterRoutes(router *gin.Engine, service *services.AgentService, agentAPIKey string) {
 	router.POST("/api/v1/search", searchHandler(service))
 	router.POST("/api/v1/purchases", purchaseHandler(service, agentAPIKey))
+	router.POST("/api/v1/scheduled-purchases", scheduledPurchaseHandler(service, agentAPIKey))
 	router.GET("/api/v1/purchase-history", purchaseHistoryHandler(service, agentAPIKey))
+}
+
+func scheduledPurchaseHandler(service *services.AgentService, agentAPIKey string) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		if agentAPIKey == "" {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "scheduled purchase endpoint is not configured"})
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(ctx.GetHeader("X-Agent-API-Key")), []byte(agentAPIKey)) != 1 {
+			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			return
+		}
+		var req models.CreateScheduledPurchaseRequest
+		if err := ctx.ShouldBindJSON(&req); err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+			return
+		}
+		if err := validations.ValidateCreateScheduledPurchaseRequest(req); err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		scheduled, err := service.CreateScheduledPurchase(ctx.Request.Context(), req)
+		if err != nil {
+			if errors.Is(err, services.ErrPurchaseNotConfigured) {
+				ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "payment agent token is not configured"})
+				return
+			}
+			if errors.Is(err, services.ErrAgentIdentityNotConfigured) {
+				ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "agent identity is not configured"})
+				return
+			}
+			if scheduled.Order.ID != 0 {
+				log.Printf("scheduled payment for order %d failed: %v", scheduled.Order.ID, err)
+				ctx.JSON(http.StatusBadGateway, gin.H{"error": "could not schedule payment", "order": scheduled.Order})
+				return
+			}
+			log.Printf("scheduled purchase failed: %v", err)
+			ctx.JSON(http.StatusBadGateway, gin.H{"error": "could not create scheduled purchase"})
+			return
+		}
+		ctx.JSON(http.StatusCreated, scheduled)
+	}
 }
 
 func purchaseHandler(service *services.AgentService, agentAPIKey string) gin.HandlerFunc {
