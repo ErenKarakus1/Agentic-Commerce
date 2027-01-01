@@ -82,6 +82,7 @@ func TestCommerceJourney(t *testing.T) {
 	provider := newAPI(env("E2E_PAYMENT_PROVIDER_URL", "http://localhost:8081"))
 	agent := newAPI(env("E2E_AGENT_URL", "http://localhost:8082"))
 	ecommerceAdmin := env("E2E_ECOMMERCE_ADMIN_KEY", "local-ecommerce-admin-key")
+	ecommerceAgentKey := env("E2E_ECOMMERCE_AGENT_SERVICE_KEY", "local-agent-commerce-key")
 	providerAdmin := env("E2E_PAYMENT_ADMIN_KEY", "local-payment-admin-key")
 	agentAPIKey := env("E2E_AGENT_API_KEY", "local-agent-api-key")
 	agentID := env("E2E_AGENT_ID", defaultAgentID)
@@ -114,14 +115,22 @@ func TestCommerceJourney(t *testing.T) {
 	if product.Stock != 30 {
 		t.Fatalf("new product stock = %d, want 30", product.Stock)
 	}
+	var stockError struct {
+		Error string `json:"error"`
+	}
+	ecommerce.call(t, http.MethodPost, "/api/v1/orders", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 31}}}, map[string]string{"X-Ecommerce-Agent-Service-Key": ecommerceAgentKey}, &stockError, http.StatusConflict)
+	if !strings.Contains(stockError.Error, "enough stock") {
+		t.Fatalf("stock rejection was not clear: %#v", stockError)
+	}
+	assertStock(t, ecommerce, product.ID, 30)
 
-	issueToken := func(totalLimit, paymentLimit int64) (string, string) {
+	issueToken := func(currency string, totalLimit, paymentLimit int64) (string, string) {
 		t.Helper()
 		var issued struct {
 			ID    string `json:"id"`
 			Token string `json:"token"`
 		}
-		provider.call(t, http.MethodPost, "/api/v1/agent-tokens", map[string]any{"agent_id": agentID, "currency": "USD", "max_total_cents": totalLimit, "max_payment_cents": paymentLimit, "ttl_seconds": 3600}, map[string]string{"X-Payment-Admin-Key": providerAdmin}, &issued, http.StatusCreated)
+		provider.call(t, http.MethodPost, "/api/v1/agent-tokens", map[string]any{"agent_id": agentID, "currency": currency, "max_total_cents": totalLimit, "max_payment_cents": paymentLimit, "ttl_seconds": 3600}, map[string]string{"X-Payment-Admin-Key": providerAdmin}, &issued, http.StatusCreated)
 		if !isUUID(issued.ID) {
 			t.Fatalf("token id is not UUID: %q", issued.ID)
 		}
@@ -131,7 +140,7 @@ func TestCommerceJourney(t *testing.T) {
 		return issued.ID, issued.Token
 	}
 
-	_, purchaseToken := issueToken(20000, 10000)
+	_, purchaseToken := issueToken("USD", 20000, 10000)
 	var purchased struct {
 		Order struct {
 			ID     string `json:"id"`
@@ -169,7 +178,7 @@ func TestCommerceJourney(t *testing.T) {
 	}
 	assertStock(t, ecommerce, product.ID, 27)
 
-	_, limitedToken := issueToken(600, 600)
+	_, limitedToken := issueToken("USD", 600, 600)
 	var rejected struct {
 		Code  string `json:"code"`
 		Error string `json:"error"`
@@ -180,7 +189,27 @@ func TestCommerceJourney(t *testing.T) {
 	}
 	assertStock(t, ecommerce, product.ID, 27)
 
-	_, cancelToken := issueToken(20000, 10000)
+	totalTokenID, totalToken := issueToken("USD", 500, 500)
+	var firstBudgetPurchase struct {
+		Order struct {
+			ID string `json:"id"`
+		} `json:"order"`
+	}
+	agent.call(t, http.MethodPost, "/api/v1/purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 1}}, "currency": "USD"}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": totalToken}, &firstBudgetPurchase, http.StatusCreated)
+	agent.call(t, http.MethodPost, "/api/v1/purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 1}}, "currency": "USD"}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": totalToken}, &rejected, http.StatusForbidden)
+	if rejected.Code != "payment_total_limit" || !strings.Contains(rejected.Error, "remaining budget") {
+		t.Fatalf("total limit response was not actionable: %#v", rejected)
+	}
+	assertStock(t, ecommerce, product.ID, 26)
+
+	_, currencyToken := issueToken("EUR", 1000, 1000)
+	agent.call(t, http.MethodPost, "/api/v1/purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 1}}, "currency": "USD"}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": currencyToken}, &rejected, http.StatusForbidden)
+	if rejected.Code != "payment_currency_mismatch" {
+		t.Fatalf("currency mismatch response = %#v", rejected)
+	}
+	assertStock(t, ecommerce, product.ID, 26)
+
+	_, cancelToken := issueToken("USD", 20000, 10000)
 	var scheduled struct {
 		Order struct {
 			ID string `json:"id"`
@@ -209,7 +238,7 @@ func TestCommerceJourney(t *testing.T) {
 	if indexOfSchedule(schedules, scheduled.Payment.ID) < 0 || indexOfSchedule(schedules, scheduled.Payment.ID) >= indexOfSchedule(schedules, laterSchedule.Payment.ID) {
 		t.Fatalf("active schedules are not shown by next due time first: %#v", schedules)
 	}
-	assertStock(t, ecommerce, product.ID, 22)
+	assertStock(t, ecommerce, product.ID, 21)
 	var cancelled struct {
 		Payment struct {
 			ID     string `json:"id"`
@@ -224,7 +253,17 @@ func TestCommerceJourney(t *testing.T) {
 	if cancelled.Payment.Status != "cancelled" {
 		t.Fatalf("cancel returned status %q, want cancelled", cancelled.Payment.Status)
 	}
-	assertStock(t, ecommerce, product.ID, 25)
+	assertStock(t, ecommerce, product.ID, 24)
+	var repeatedCancel struct {
+		Payment struct {
+			Status string `json:"status"`
+		} `json:"payment"`
+	}
+	agent.call(t, http.MethodDelete, "/api/v1/scheduled-purchases/"+scheduled.Payment.ID, nil, map[string]string{"X-Agent-API-Key": agentAPIKey}, &repeatedCancel, http.StatusOK)
+	if repeatedCancel.Payment.Status != "cancelled" {
+		t.Fatalf("repeat cancellation status = %q", repeatedCancel.Payment.Status)
+	}
+	assertStock(t, ecommerce, product.ID, 24)
 	var cancelledLater struct {
 		Payment struct {
 			Status string `json:"status"`
@@ -234,9 +273,9 @@ func TestCommerceJourney(t *testing.T) {
 	if cancelledLater.Payment.Status != "cancelled" {
 		t.Fatalf("second cancel returned %q", cancelledLater.Payment.Status)
 	}
-	assertStock(t, ecommerce, product.ID, 27)
+	assertStock(t, ecommerce, product.ID, 26)
 
-	tokenID, revokeToken := issueToken(20000, 10000)
+	tokenID, revokeToken := issueToken("USD", 20000, 10000)
 	var revokedSchedule struct {
 		Order struct {
 			ID string `json:"id"`
@@ -247,7 +286,7 @@ func TestCommerceJourney(t *testing.T) {
 		} `json:"payment"`
 	}
 	agent.call(t, http.MethodPost, "/api/v1/scheduled-purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 4}}, "currency": "USD", "scheduled_at": time.Now().Add(48 * time.Hour).UTC()}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": revokeToken}, &revokedSchedule, http.StatusCreated, http.StatusOK)
-	assertStock(t, ecommerce, product.ID, 23)
+	assertStock(t, ecommerce, product.ID, 22)
 	provider.call(t, http.MethodDelete, "/api/v1/agent-tokens/"+tokenID, nil, map[string]string{"X-Payment-Admin-Key": providerAdmin}, nil, http.StatusNoContent)
 	var scheduleStatus struct {
 		Status string `json:"status"`
@@ -256,7 +295,12 @@ func TestCommerceJourney(t *testing.T) {
 	if scheduleStatus.Status != "cancelled" {
 		t.Fatalf("revoked token left schedule status %q, want cancelled", scheduleStatus.Status)
 	}
-	assertStock(t, ecommerce, product.ID, 27)
+	assertStock(t, ecommerce, product.ID, 26)
+	agent.call(t, http.MethodPost, "/api/v1/purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 1}}, "currency": "USD"}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": revokeToken}, &rejected, http.StatusUnauthorized)
+	if rejected.Code != "agent_token_invalid" {
+		t.Fatalf("revoked-token response = %#v", rejected)
+	}
+	assertStock(t, ecommerce, product.ID, 26)
 	var tokens []struct {
 		ID         string `json:"id"`
 		Status     string `json:"status"`
@@ -264,13 +308,20 @@ func TestCommerceJourney(t *testing.T) {
 	}
 	provider.call(t, http.MethodGet, "/api/v1/agent-tokens", nil, map[string]string{"X-Payment-Admin-Key": providerAdmin}, &tokens, http.StatusOK)
 	foundRevoked := false
+	foundSpent := false
 	for _, token := range tokens {
 		if token.ID == tokenID {
 			foundRevoked = token.Status == "revoked" && token.SpentCents == 0
 		}
+		if token.ID == totalTokenID {
+			foundSpent = token.Status == "exhausted" && token.SpentCents == 500
+		}
 	}
 	if !foundRevoked {
 		t.Fatalf("revoked token %s was not listed as revoked with released spend", tokenID)
+	}
+	if !foundSpent {
+		t.Fatalf("spent token %s was not listed with the expected budget", totalTokenID)
 	}
 }
 

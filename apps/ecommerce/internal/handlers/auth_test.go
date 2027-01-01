@@ -1,0 +1,36 @@
+package handlers
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+)
+
+func TestProtectedCatalogRoutesRejectMissingKeys(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	RegisterCatalogRoutes(router, nil, "payment-secret", "admin-secret", "agent-secret")
+	tests := []struct{ name, method, path, header string }{
+		{"create shop", http.MethodPost, "/api/v1/shops", "X-Ecommerce-Admin-Key"},
+		{"create product", http.MethodPost, "/api/v1/products", "X-Ecommerce-Admin-Key"},
+		{"update product", http.MethodPut, "/api/v1/products/11111111-1111-4111-8111-111111111111", "X-Ecommerce-Admin-Key"},
+		{"archive product", http.MethodDelete, "/api/v1/products/11111111-1111-4111-8111-111111111111", "X-Ecommerce-Admin-Key"},
+		{"create order", http.MethodPost, "/api/v1/orders", "X-Ecommerce-Agent-Service-Key"},
+		{"confirm payment", http.MethodPost, "/api/v1/internal/orders/11111111-1111-4111-8111-111111111111/payment-confirmation", "X-Payment-Service-Key"},
+		{"cancel payment", http.MethodPost, "/api/v1/internal/orders/11111111-1111-4111-8111-111111111111/payment-cancellation", "X-Payment-Service-Key"},
+		{"fail payment", http.MethodPost, "/api/v1/internal/orders/11111111-1111-4111-8111-111111111111/payment-failure", "X-Ecommerce-Agent-Service-Key"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			request := httptest.NewRequest(tt.method, tt.path, nil)
+			request.Header.Set(tt.header, "wrong-key")
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != http.StatusUnauthorized {
+				t.Fatalf("status = %d, want %d; body=%s", response.Code, http.StatusUnauthorized, response.Body.String())
+			}
+		})
+	}
+}
