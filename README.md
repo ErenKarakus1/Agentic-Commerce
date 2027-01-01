@@ -13,8 +13,6 @@
   <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-green.svg">
 </p>
 
-[Overview](#overview) · [Architecture](#architecture) · [Features](#features) · [Run locally](#run-locally) · [Testing](#testing) · [API overview](#api-overview)
-
 </div>
 
 ## Table of contents
