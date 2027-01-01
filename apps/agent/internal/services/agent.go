@@ -11,25 +11,32 @@ import (
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/llm"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/models"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/paymentclient"
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/repository"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/validations"
 )
 
 var ErrSearchNotConfigured = errors.New("natural-language search is not configured")
 var ErrPurchaseNotConfigured = errors.New("agent payment token is not configured")
+var ErrAgentIdentityNotConfigured = errors.New("agent identity is not configured")
+var ErrPurchaseHistorySave = errors.New("purchase succeeded but history could not be saved")
 
 type AgentService struct {
 	parser       llm.Parser
 	catalog      *ecommerceclient.Client
 	payments     *paymentclient.Client
 	paymentToken string
+	agentID      string
+	history      *repository.PurchaseHistoryRepository
 }
 
-func NewAgentService(openAIKey, model, ecommerceURL, paymentProviderURL, paymentToken string) *AgentService {
+func NewAgentService(openAIKey, model, ecommerceURL, paymentProviderURL, paymentToken, agentID string, history *repository.PurchaseHistoryRepository) *AgentService {
 	return &AgentService{
 		parser:       llm.NewOpenAIParser(openAIKey, model),
 		catalog:      ecommerceclient.New(ecommerceURL),
 		payments:     paymentclient.New(paymentProviderURL),
 		paymentToken: paymentToken,
+		agentID:      agentID,
+		history:      history,
 	}
 }
 
@@ -40,6 +47,9 @@ func (s *AgentService) CreatePurchase(ctx context.Context, req models.CreatePurc
 	if strings.TrimSpace(s.paymentToken) == "" {
 		return models.PurchaseResponse{}, ErrPurchaseNotConfigured
 	}
+	if strings.TrimSpace(s.agentID) == "" {
+		return models.PurchaseResponse{}, ErrAgentIdentityNotConfigured
+	}
 	order, err := s.catalog.CreateOrder(ctx, req)
 	if err != nil {
 		return models.PurchaseResponse{}, err
@@ -48,7 +58,19 @@ func (s *AgentService) CreatePurchase(ctx context.Context, req models.CreatePurc
 	if err != nil {
 		return models.PurchaseResponse{Order: order}, fmt.Errorf("payment attempt for order %d failed: %w", order.ID, err)
 	}
-	return models.PurchaseResponse{Order: order, Payment: payment}, nil
+	purchase := models.PurchaseResponse{Order: order, Payment: payment}
+	if err := s.history.Record(ctx, s.agentID, purchase); err != nil {
+		return purchase, fmt.Errorf("%w: %v", ErrPurchaseHistorySave, err)
+	}
+	purchase.HistorySaved = true
+	return purchase, nil
+}
+
+func (s *AgentService) PurchaseHistory(ctx context.Context) ([]models.PurchaseHistoryEntry, error) {
+	if strings.TrimSpace(s.agentID) == "" {
+		return nil, ErrAgentIdentityNotConfigured
+	}
+	return s.history.List(ctx, s.agentID, 100)
 }
 
 func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (models.SearchResponse, error) {

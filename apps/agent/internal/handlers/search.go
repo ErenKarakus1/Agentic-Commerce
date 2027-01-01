@@ -16,6 +16,7 @@ import (
 func RegisterRoutes(router *gin.Engine, service *services.AgentService, agentAPIKey string) {
 	router.POST("/api/v1/search", searchHandler(service))
 	router.POST("/api/v1/purchases", purchaseHandler(service, agentAPIKey))
+	router.GET("/api/v1/purchase-history", purchaseHistoryHandler(service, agentAPIKey))
 }
 
 func purchaseHandler(service *services.AgentService, agentAPIKey string) gin.HandlerFunc {
@@ -44,6 +45,15 @@ func purchaseHandler(service *services.AgentService, agentAPIKey string) gin.Han
 				ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "payment agent token is not configured"})
 				return
 			}
+			if errors.Is(err, services.ErrAgentIdentityNotConfigured) {
+				ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "agent identity is not configured"})
+				return
+			}
+			if errors.Is(err, services.ErrPurchaseHistorySave) {
+				log.Printf("purchase %d succeeded but history was not saved: %v", purchase.Order.ID, err)
+				ctx.JSON(http.StatusCreated, purchase)
+				return
+			}
 			if purchase.Order.ID != 0 {
 				log.Printf("agent payment attempt for order %d failed: %v", purchase.Order.ID, err)
 				ctx.JSON(http.StatusBadGateway, gin.H{"error": "payment attempt failed", "order": purchase.Order})
@@ -54,6 +64,30 @@ func purchaseHandler(service *services.AgentService, agentAPIKey string) gin.Han
 			return
 		}
 		ctx.JSON(http.StatusCreated, purchase)
+	}
+}
+
+func purchaseHistoryHandler(service *services.AgentService, agentAPIKey string) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		if agentAPIKey == "" {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "purchase history is not configured"})
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(ctx.GetHeader("X-Agent-API-Key")), []byte(agentAPIKey)) != 1 {
+			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			return
+		}
+		history, err := service.PurchaseHistory(ctx.Request.Context())
+		if errors.Is(err, services.ErrAgentIdentityNotConfigured) {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "agent identity is not configured"})
+			return
+		}
+		if err != nil {
+			log.Printf("purchase history lookup failed: %v", err)
+			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "could not load purchase history"})
+			return
+		}
+		ctx.JSON(http.StatusOK, history)
 	}
 }
 

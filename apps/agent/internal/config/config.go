@@ -1,6 +1,9 @@
 package config
 
-import "os"
+import (
+	"log"
+	"os"
+)
 
 type Config struct {
 	HTTPAddress        string
@@ -10,6 +13,8 @@ type Config struct {
 	PaymentProviderURL string
 	PaymentAgentToken  string
 	AgentAPIKey        string
+	AgentID            string
+	DatabaseURL        string
 }
 
 func LoadConfig() Config {
@@ -21,7 +26,17 @@ func LoadConfig() Config {
 		PaymentProviderURL: envOrDefault("PAYMENT_PROVIDER_URL", "http://localhost:8081"),
 		PaymentAgentToken:  os.Getenv("PAYMENT_AGENT_TOKEN"),
 		AgentAPIKey:        os.Getenv("AGENT_API_KEY"),
+		AgentID:            requiredEnv("AGENT_ID"),
+		DatabaseURL:        requiredEnv("DATABASE_URL"),
 	}
+}
+
+func requiredEnv(key string) string {
+	value := os.Getenv(key)
+	if value == "" {
+		log.Fatalf("%s is not set", key)
+	}
+	return value
 }
 
 func envOrDefault(key, fallback string) string {

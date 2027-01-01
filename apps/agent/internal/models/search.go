@@ -1,5 +1,7 @@
 package models
 
+import "time"
+
 type SearchRequest struct {
 	Request string `json:"request"`
 }
@@ -79,6 +81,16 @@ type Payment struct {
 }
 
 type PurchaseResponse struct {
-	Order   Order   `json:"order"`
-	Payment Payment `json:"payment"`
+	Order        Order   `json:"order"`
+	Payment      Payment `json:"payment"`
+	HistorySaved bool    `json:"history_saved"`
+}
+
+type PurchaseHistoryEntry struct {
+	OrderID          int64       `json:"order_id"`
+	PaymentReference string      `json:"payment_reference"`
+	TotalCents       int64       `json:"total_cents"`
+	Currency         string      `json:"currency"`
+	Items            []OrderItem `json:"items"`
+	PurchasedAt      time.Time   `json:"purchased_at"`
 }
