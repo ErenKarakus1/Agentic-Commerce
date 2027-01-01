@@ -188,6 +188,20 @@ These defaults are for local development. Copy `.env.example` to `.env` to custo
 
 The Agent UI keeps these credentials in the current browser tab. No container restart is needed when you replace a token. Revoked or expired tokens cannot authorize new payments.
 
+### Purchase-history prompt examples
+
+With `OPENAI_API_KEY` configured and the Agent API key entered, you can ask the Agent to list matching past purchases or use them as context:
+
+- **List recent purchases:** `List the last 5 pans I bought.`
+- **Filter by product:** `Show me the last 3 coffee grinders I purchased.`
+- **Use a purchase as a search reference:** `Find a pan like the one I bought last time.`
+- **Use a usual item as a reference:** `Find the coffee beans I usually buy.`
+- **Buy a familiar item:** `Buy the same pan I bought last time.`
+- **Compare before buying:** `Compare pans like the one I bought before and buy the best one.`
+- **Schedule a familiar item:** `Schedule the same coffee filters I bought last time for Friday at 9 AM.`
+
+Listing requests return up to the requested number of recent matching purchases, including their purchase dates. Purchase and schedule requests also need a valid Payment Provider token within its limits.
+
 ### Enable natural-language requests
 
 Set `OPENAI_API_KEY` in `.env` and recreate the Agent service:
