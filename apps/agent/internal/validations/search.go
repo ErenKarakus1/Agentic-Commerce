@@ -88,8 +88,8 @@ func ValidateCreateScheduledPurchaseRequest(req models.CreateScheduledPurchaseRe
 }
 
 func ValidateSearchCriteria(criteria models.SearchCriteria) error {
-	if criteria.Intent != "search" && criteria.Intent != "compare" && criteria.Intent != "purchase" && criteria.Intent != "schedule" {
-		return errors.New("intent must be search, compare, purchase, or schedule")
+	if criteria.Intent != "search" && criteria.Intent != "compare" && criteria.Intent != "purchase" && criteria.Intent != "schedule" && criteria.Intent != "history" {
+		return errors.New("intent must be search, compare, purchase, schedule, or history")
 	}
 	if criteria.Quantity < 1 {
 		return errors.New("quantity must be a positive whole number")

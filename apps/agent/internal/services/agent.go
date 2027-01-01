@@ -244,7 +244,7 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 	var history []models.PurchaseHistoryEntry
 	var err error
 	if refersToPurchaseHistory(req.Request) && s.agentID != uuid.Nil {
-		history, err = s.history.List(ctx, s.agentID, 10)
+		history, err = s.history.List(ctx, s.agentID, 100)
 		if err != nil {
 			return models.SearchResponse{}, err
 		}
@@ -262,6 +262,13 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 	}
 	if err != nil {
 		return models.SearchResponse{}, err
+	}
+	if criteria.Intent == "history" {
+		return models.SearchResponse{
+			Criteria:        criteria,
+			Results:         []models.MatchedProduct{},
+			PurchaseHistory: matchingPurchaseHistory(history, criteria.SearchTerms, criteria.Quantity),
+		}, nil
 	}
 
 	shops, err := s.catalog.ListShops(ctx)
@@ -372,6 +379,59 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 		}
 	}
 	return searchResponse, nil
+}
+
+func matchingPurchaseHistory(history []models.PurchaseHistoryEntry, terms []string, limit int) []models.PurchaseHistoryResult {
+	if limit < 1 {
+		limit = 5
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	variants := make([]string, 0, len(terms)*2)
+	for _, term := range terms {
+		for _, variant := range productSearchVariants(term) {
+			variant = strings.ToLower(strings.TrimSpace(variant))
+			if variant != "" {
+				variants = append(variants, variant)
+			}
+		}
+	}
+
+	matches := make([]models.PurchaseHistoryResult, 0, limit)
+	for _, entry := range history {
+		items := make([]models.PurchaseHistoryProduct, 0)
+		for _, item := range entry.Items {
+			name := strings.ToLower(strings.TrimSpace(item.ProductName))
+			matched := len(variants) == 0
+			for _, variant := range variants {
+				if strings.Contains(name, variant) {
+					matched = true
+					break
+				}
+			}
+			if matched {
+				items = append(items, models.PurchaseHistoryProduct{
+					ProductName:   item.ProductName,
+					Quantity:      item.Quantity,
+					SubtotalCents: item.SubtotalCents,
+				})
+			}
+		}
+		if len(items) == 0 {
+			continue
+		}
+		matches = append(matches, models.PurchaseHistoryResult{
+			OrderID:     entry.OrderID,
+			Currency:    entry.Currency,
+			PurchasedAt: entry.PurchasedAt,
+			Items:       items,
+		})
+		if len(matches) == limit {
+			break
+		}
+	}
+	return matches
 }
 
 func productSearchVariants(term string) []string {

@@ -66,6 +66,7 @@ The first token payment is limited to `$50`, and all payments using that token s
 
 - Multiple shops with product listings and editable inventory.
 - Natural-language product search and product comparison through the OpenAI Responses API.
+- History-aware requests can list recent purchases by product and recency.
 - Explicit “buy the best one” requests compare available options before purchase.
 - Short-lived payment tokens with currency, total-spend, and per-payment limits.
 - Token listing and revocation through the Payment Provider console.

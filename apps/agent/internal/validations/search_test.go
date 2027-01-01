@@ -104,6 +104,7 @@ func TestValidateSearchCriteria(t *testing.T) {
 		wantErr bool
 	}{
 		{"valid", func(*models.SearchCriteria) {}, false},
+		{"history intent", func(c *models.SearchCriteria) { c.Intent = "history" }, false},
 		{"unknown intent", func(c *models.SearchCriteria) { c.Intent = "refund" }, true},
 		{"zero quantity", func(c *models.SearchCriteria) { c.Quantity = 0 }, true},
 		{"no search terms", func(c *models.SearchCriteria) { c.SearchTerms = nil }, true},

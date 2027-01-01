@@ -53,10 +53,24 @@ type ProductComparison struct {
 }
 
 type SearchResponse struct {
-	Criteria   SearchCriteria     `json:"criteria"`
-	Results    []MatchedProduct   `json:"results"`
-	Comparison *ProductComparison `json:"comparison,omitempty"`
-	Action     *PurchaseAction    `json:"action,omitempty"`
+	Criteria        SearchCriteria          `json:"criteria"`
+	Results         []MatchedProduct        `json:"results"`
+	PurchaseHistory []PurchaseHistoryResult `json:"purchase_history"`
+	Comparison      *ProductComparison      `json:"comparison,omitempty"`
+	Action          *PurchaseAction         `json:"action,omitempty"`
+}
+
+type PurchaseHistoryResult struct {
+	OrderID     uuid.UUID                `json:"order_id"`
+	Currency    string                   `json:"currency"`
+	PurchasedAt time.Time                `json:"purchased_at"`
+	Items       []PurchaseHistoryProduct `json:"items"`
+}
+
+type PurchaseHistoryProduct struct {
+	ProductName   string `json:"product_name"`
+	Quantity      int    `json:"quantity"`
+	SubtotalCents int64  `json:"subtotal_cents"`
 }
 
 type PurchaseAction struct {

@@ -74,6 +74,18 @@ func TestParseProductRequestNormalizesStructuredOutput(t *testing.T) {
 	}
 }
 
+func TestParseProductRequestRecognizesHistoryListingLimit(t *testing.T) {
+	response := `{"status":"completed","output":[{"content":[{"type":"output_text","text":"{\"intent\":\"history\",\"quantity\":5,\"scheduled_at\":null,\"search_terms\":[\"pan\"],\"min_price_cents\":null,\"max_price_cents\":null,\"max_total_cents\":null,\"currency\":null,\"shop_name\":null,\"in_stock_only\":false,\"sort_by\":\"relevance\"}"}]}]}`
+	parser := fakeParser(response, http.StatusOK, nil)
+	criteria, err := parser.ParseProductRequest(context.Background(), "List the last 5 pans I bought", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if criteria.Intent != "history" || criteria.Quantity != 5 || len(criteria.SearchTerms) != 1 || criteria.SearchTerms[0] != "pan" {
+		t.Fatalf("history listing criteria = %#v", criteria)
+	}
+}
+
 func TestParseProductRequestFailures(t *testing.T) {
 	tests := []struct {
 		name, response string
