@@ -20,6 +20,7 @@ var ErrInsufficientStock = errors.New("insufficient stock")
 var ErrMixedCurrency = errors.New("products in one order must use the same currency")
 var ErrOrderNotFound = errors.New("order not found")
 var ErrOrderNotPayable = errors.New("order is not awaiting payment")
+var ErrOrderPaymentNotPending = errors.New("order payment is not pending")
 var ErrPaymentAmountMismatch = errors.New("payment amount does not match order total")
 var ErrPaymentReferenceConflict = errors.New("payment reference is already associated with another order")
 var ErrOrderBudgetExceeded = errors.New("order total exceeds requested budget")
@@ -301,6 +302,35 @@ WHERE id = $1`, orderID, reference)
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 			return ErrPaymentReferenceConflict
 		}
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (r *CatalogRepository) FailOrderPayment(ctx context.Context, orderID uuid.UUID) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var status string
+	if err := tx.QueryRow(ctx, `SELECT status FROM orders WHERE id = $1 FOR UPDATE`, orderID).Scan(&status); errors.Is(err, pgx.ErrNoRows) {
+		return ErrOrderNotFound
+	} else if err != nil {
+		return err
+	}
+	if status != "pending_payment" {
+		return ErrOrderPaymentNotPending
+	}
+	if _, err := tx.Exec(ctx, `
+UPDATE products p
+SET stock = p.stock + oi.quantity
+FROM order_items oi
+WHERE oi.order_id = $1 AND oi.product_id = p.id`, orderID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE orders SET status = 'payment_failed', updated_at = now() WHERE id = $1`, orderID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

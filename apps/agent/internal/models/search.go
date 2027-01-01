@@ -6,19 +6,22 @@ import (
 )
 
 type SearchRequest struct {
-	Request string `json:"request"`
+	Request  string `json:"request"`
+	TimeZone string `json:"time_zone,omitempty"`
 }
 
 type SearchCriteria struct {
-	Intent        string   `json:"intent"`
-	SearchTerms   []string `json:"search_terms"`
-	MinPriceCents *int64   `json:"min_price_cents"`
-	MaxPriceCents *int64   `json:"max_price_cents"`
-	MaxTotalCents *int64   `json:"max_total_cents"`
-	Currency      *string  `json:"currency"`
-	ShopName      *string  `json:"shop_name"`
-	InStockOnly   bool     `json:"in_stock_only"`
-	SortBy        string   `json:"sort_by"`
+	Intent        string     `json:"intent"`
+	Quantity      int        `json:"quantity"`
+	ScheduledAt   *time.Time `json:"scheduled_at"`
+	SearchTerms   []string   `json:"search_terms"`
+	MinPriceCents *int64     `json:"min_price_cents"`
+	MaxPriceCents *int64     `json:"max_price_cents"`
+	MaxTotalCents *int64     `json:"max_total_cents"`
+	Currency      *string    `json:"currency"`
+	ShopName      *string    `json:"shop_name"`
+	InStockOnly   bool       `json:"in_stock_only"`
+	SortBy        string     `json:"sort_by"`
 }
 
 type Product struct {
@@ -53,6 +56,13 @@ type SearchResponse struct {
 	Criteria   SearchCriteria     `json:"criteria"`
 	Results    []MatchedProduct   `json:"results"`
 	Comparison *ProductComparison `json:"comparison,omitempty"`
+	Action     *PurchaseAction    `json:"action,omitempty"`
+}
+
+type PurchaseAction struct {
+	Kind    string  `json:"kind"`
+	Order   Order   `json:"order"`
+	Payment Payment `json:"payment"`
 }
 
 type CreatePurchaseItemRequest struct {

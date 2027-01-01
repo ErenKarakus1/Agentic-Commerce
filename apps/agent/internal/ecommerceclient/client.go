@@ -90,6 +90,23 @@ func (c *Client) CreateOrder(ctx context.Context, req models.CreatePurchaseReque
 	return order, nil
 }
 
+func (c *Client) FailOrderPayment(ctx context.Context, orderID uuid.UUID) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/v1/internal/orders/"+orderID.String()+"/payment-failure", nil)
+	if err != nil {
+		return fmt.Errorf("create order payment failure request: %w", err)
+	}
+	request.Header.Set("X-Ecommerce-Agent-Service-Key", c.serviceKey)
+	response, err := c.http.Do(request)
+	if err != nil {
+		return fmt.Errorf("call ecommerce API to release failed order: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		return fmt.Errorf("ecommerce API returned HTTP %d while releasing failed order", response.StatusCode)
+	}
+	return nil
+}
+
 func (c *Client) getJSON(ctx context.Context, path string, target any) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
 	if err != nil {

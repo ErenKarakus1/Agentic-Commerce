@@ -17,7 +17,7 @@ import (
 )
 
 func RegisterRoutes(router *gin.Engine, service *services.AgentService, agentAPIKey string) {
-	router.POST("/api/v1/search", searchHandler(service))
+	router.POST("/api/v1/search", searchHandler(service, agentAPIKey))
 	router.POST("/api/v1/purchases", purchaseHandler(service, agentAPIKey))
 	router.POST("/api/v1/scheduled-purchases", scheduledPurchaseHandler(service, agentAPIKey))
 	router.GET("/api/v1/purchase-history", purchaseHistoryHandler(service, agentAPIKey))
@@ -258,7 +258,7 @@ func purchaseHistoryHandler(service *services.AgentService, agentAPIKey string) 
 	}
 }
 
-func searchHandler(service *services.AgentService) gin.HandlerFunc {
+func searchHandler(service *services.AgentService, agentAPIKey string) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		var req models.SearchRequest
 		if err := ctx.ShouldBindJSON(&req); err != nil {
@@ -283,6 +283,89 @@ func searchHandler(service *services.AgentService) gin.HandlerFunc {
 			}
 			return
 		}
+		if response.Criteria.Intent == "purchase" || response.Criteria.Intent == "schedule" {
+			if subtle.ConstantTimeCompare([]byte(ctx.GetHeader("X-Agent-API-Key")), []byte(agentAPIKey)) != 1 || agentAPIKey == "" {
+				ctx.JSON(http.StatusUnauthorized, gin.H{"code": "agent_api_key_required", "error": "Enter the Agent API key in Agent access to authorize this purchase."})
+				return
+			}
+			if len(response.Results) == 0 {
+				ctx.JSON(http.StatusOK, response)
+				return
+			}
+			chosen := response.Results[0]
+			if response.Comparison != nil && response.Comparison.RecommendedProductID != nil {
+				for _, candidate := range response.Results {
+					if candidate.Product.ID == *response.Comparison.RecommendedProductID {
+						chosen = candidate
+						break
+					}
+				}
+			}
+			items := []models.CreatePurchaseItemRequest{{ProductID: chosen.Product.ID, Quantity: response.Criteria.Quantity}}
+			request := models.CreatePurchaseRequest{
+				Items: items, MaxTotalCents: response.Criteria.MaxTotalCents,
+				MinPriceCents: response.Criteria.MinPriceCents, MaxPriceCents: response.Criteria.MaxPriceCents,
+			}
+			if response.Criteria.Currency != nil {
+				request.Currency = *response.Criteria.Currency
+			}
+			if response.Criteria.Intent == "purchase" {
+				purchase, purchaseErr := service.CreatePurchaseWithToken(ctx.Request.Context(), request, ctx.GetHeader("X-Payment-Agent-Token"))
+				if purchaseErr != nil {
+					if errors.Is(purchaseErr, services.ErrPurchaseHistorySave) {
+						response.Action = &models.PurchaseAction{Kind: "purchase", Order: purchase.Order, Payment: purchase.Payment}
+						ctx.JSON(http.StatusCreated, response)
+						return
+					}
+					writeShoppingActionError(ctx, purchaseErr, purchase.Order)
+					return
+				}
+				response.Action = &models.PurchaseAction{Kind: "purchase", Order: purchase.Order, Payment: purchase.Payment}
+			} else {
+				if response.Criteria.ScheduledAt == nil {
+					ctx.JSON(http.StatusBadRequest, gin.H{"code": "schedule_time_required", "error": "I found a match, but could not determine a future schedule time. Please include a date and time, or use Schedule for."})
+					return
+				}
+				scheduled, scheduleErr := service.CreateScheduledPurchaseWithToken(ctx.Request.Context(), models.CreateScheduledPurchaseRequest{
+					Items: items, MaxTotalCents: request.MaxTotalCents, MinPriceCents: request.MinPriceCents,
+					MaxPriceCents: request.MaxPriceCents, Currency: request.Currency, ScheduledAt: *response.Criteria.ScheduledAt,
+				}, ctx.GetHeader("X-Payment-Agent-Token"))
+				if scheduleErr != nil {
+					writeShoppingActionError(ctx, scheduleErr, scheduled.Order)
+					return
+				}
+				response.Action = &models.PurchaseAction{Kind: "schedule", Order: scheduled.Order, Payment: scheduled.Payment}
+			}
+			ctx.JSON(http.StatusCreated, response)
+			return
+		}
 		ctx.JSON(http.StatusOK, response)
 	}
+}
+
+func writeShoppingActionError(ctx *gin.Context, err error, order models.Order) {
+	var orderError *ecommerceclient.Error
+	if errors.As(err, &orderError) {
+		ctx.JSON(orderError.StatusCode, gin.H{"code": orderError.Code, "error": orderFailureMessage(orderError)})
+		return
+	}
+	if errors.Is(err, services.ErrPurchaseNotConfigured) {
+		ctx.JSON(http.StatusServiceUnavailable, gin.H{"code": "payment_token_required", "error": "Connect a Payment Provider token in Agent access before purchasing."})
+		return
+	}
+	if errors.Is(err, services.ErrAgentIdentityNotConfigured) {
+		ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "agent identity is not configured"})
+		return
+	}
+	var providerError *paymentclient.ProviderError
+	if errors.As(err, &providerError) {
+		ctx.JSON(providerError.StatusCode, gin.H{"code": providerError.Code, "error": paymentFailureMessage(providerError), "order": order})
+		return
+	}
+	if order.ID != uuid.Nil {
+		ctx.JSON(http.StatusBadGateway, gin.H{"code": "payment_attempt_failed", "error": "The order was created, but the Payment Provider could not confirm payment. Check payment status before retrying.", "order": order})
+		return
+	}
+	log.Printf("natural-language shopping action failed: %v", err)
+	ctx.JSON(http.StatusBadGateway, gin.H{"code": "shopping_action_failed", "error": "The Agent could not complete this purchase. Please try again or review the matches."})
 }

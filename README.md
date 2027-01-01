@@ -33,6 +33,8 @@ The Agent identity UUID in the default Compose configuration is `11111111-1111-4
 
 The Agent frontend keeps these credentials in the current browser tab and sends them only with requests that need them. No Agent restart is needed. When the token expires or is revoked, issue a replacement and paste it into the same field. The Agent API key for the workspace is `local-agent-api-key`. To enable natural-language search and comparison, set `OPENAI_API_KEY` in `.env` and recreate the Agent container.
 
+In the Agent workspace, requests to “find” or “compare” show matches for review. An explicit request such as “buy the best ceramic mug under $40” searches, compares the matches, and completes one purchase within the Agent token limits. A request such as “schedule one for tomorrow at 6 PM” creates a provider-side scheduled payment; include a clear future date and time. Payment authorization still comes from the configured short-lived token and its limits.
+
 The ecommerce management key is `local-ecommerce-admin-key`; enter it in the Manage area of the storefront to create or edit shops and products.
 
 ## Services and ports

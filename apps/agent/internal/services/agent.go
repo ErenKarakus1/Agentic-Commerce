@@ -67,6 +67,11 @@ func (s *AgentService) CreatePurchaseWithToken(ctx context.Context, req models.C
 	}
 	payment, err := s.payments.CreatePayment(ctx, requestToken, order)
 	if err != nil {
+		if isDefinitivePaymentRejection(err) {
+			if releaseErr := s.catalog.FailOrderPayment(ctx, order.ID); releaseErr != nil {
+				return models.PurchaseResponse{Order: order}, fmt.Errorf("payment attempt for order %s failed: %w (could not release reserved stock: %v)", order.ID, err, releaseErr)
+			}
+		}
 		return models.PurchaseResponse{Order: order}, fmt.Errorf("payment attempt for order %d failed: %w", order.ID, err)
 	}
 	purchase := models.PurchaseResponse{Order: order, Payment: payment}
@@ -105,9 +110,27 @@ func (s *AgentService) CreateScheduledPurchaseWithToken(ctx context.Context, req
 	}
 	payment, err := s.payments.CreateScheduledPayment(ctx, requestToken, order, req.ScheduledAt)
 	if err != nil {
+		if isDefinitivePaymentRejection(err) {
+			if releaseErr := s.catalog.FailOrderPayment(ctx, order.ID); releaseErr != nil {
+				return models.ScheduledPurchaseResponse{Order: order}, fmt.Errorf("schedule payment for order %s failed: %w (could not release reserved stock: %v)", order.ID, err, releaseErr)
+			}
+		}
 		return models.ScheduledPurchaseResponse{Order: order}, fmt.Errorf("schedule payment for order %d failed: %w", order.ID, err)
 	}
 	return models.ScheduledPurchaseResponse{Order: order, Payment: payment}, nil
+}
+
+func isDefinitivePaymentRejection(err error) bool {
+	var providerError *paymentclient.ProviderError
+	if !errors.As(err, &providerError) {
+		return false
+	}
+	switch providerError.Code {
+	case "agent_token_invalid", "payment_per_payment_limit", "payment_total_limit", "payment_currency_mismatch":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *AgentService) resolvePaymentToken(requestToken string) string {
@@ -196,7 +219,14 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 			return models.SearchResponse{}, err
 		}
 	}
-	criteria, err := s.parser.ParseProductRequest(ctx, strings.TrimSpace(req.Request), history)
+	var criteria models.SearchCriteria
+	if parser, ok := s.parser.(interface {
+		ParseProductRequestWithTimeZone(context.Context, string, []models.PurchaseHistoryEntry, string) (models.SearchCriteria, error)
+	}); ok && req.TimeZone != "" {
+		criteria, err = parser.ParseProductRequestWithTimeZone(ctx, strings.TrimSpace(req.Request), history, req.TimeZone)
+	} else {
+		criteria, err = s.parser.ParseProductRequest(ctx, strings.TrimSpace(req.Request), history)
+	}
 	if errors.Is(err, llm.ErrNotConfigured) {
 		return models.SearchResponse{}, ErrSearchNotConfigured
 	}
@@ -228,7 +258,7 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 	}
 
 	terms := criteria.SearchTerms
-	if criteria.Intent == "search" {
+	if criteria.Intent != "compare" {
 		terms = terms[:1]
 	}
 	productsByID := make(map[uuid.UUID]models.Product)
@@ -271,11 +301,11 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 
 	results := make([]models.MatchedProduct, 0, len(productsByID))
 	for id, product := range productsByID {
-		if criteria.Intent == "search" && matchCountByID[id] != len(terms) {
+		if criteria.Intent != "compare" && matchCountByID[id] != len(terms) {
 			continue
 		}
 		matchedTerm := matchedTermByID[id]
-		if criteria.Intent == "search" {
+		if criteria.Intent != "compare" {
 			matchedTerm = strings.Join(terms, " ")
 		}
 		results = append(results, models.MatchedProduct{Product: product, ShopName: shopNames[product.ShopID], MatchedTerm: matchedTerm})
@@ -302,7 +332,7 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 		results = results[:100]
 	}
 	searchResponse := models.SearchResponse{Criteria: criteria, Results: results}
-	if criteria.Intent == "compare" && len(results) >= 2 {
+	if (criteria.Intent == "compare" || criteria.Intent == "purchase" || criteria.Intent == "schedule") && len(results) >= 2 {
 		if comparer, ok := s.parser.(llm.Comparer); ok {
 			comparison, err := comparer.CompareProducts(ctx, req.Request, results)
 			if err != nil {

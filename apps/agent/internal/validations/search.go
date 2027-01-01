@@ -16,6 +16,11 @@ func ValidateSearchRequest(req models.SearchRequest) error {
 	if len([]rune(req.Request)) > 2000 {
 		return errors.New("request must be at most 2000 characters")
 	}
+	if req.TimeZone != "" {
+		if _, err := time.LoadLocation(req.TimeZone); err != nil {
+			return errors.New("time_zone must be a valid IANA time zone")
+		}
+	}
 	return nil
 }
 
@@ -83,8 +88,14 @@ func ValidateCreateScheduledPurchaseRequest(req models.CreateScheduledPurchaseRe
 }
 
 func ValidateSearchCriteria(criteria models.SearchCriteria) error {
-	if criteria.Intent != "search" && criteria.Intent != "compare" {
-		return errors.New("intent must be search or compare")
+	if criteria.Intent != "search" && criteria.Intent != "compare" && criteria.Intent != "purchase" && criteria.Intent != "schedule" {
+		return errors.New("intent must be search, compare, purchase, or schedule")
+	}
+	if criteria.Quantity < 1 || criteria.Quantity > 99 {
+		return errors.New("quantity must be between 1 and 99")
+	}
+	if criteria.ScheduledAt != nil && !criteria.ScheduledAt.After(time.Now()) {
+		return errors.New("scheduled_at must be in the future")
 	}
 	if len(criteria.SearchTerms) == 0 || len(criteria.SearchTerms) > 5 {
 		return errors.New("one to five search terms are required")

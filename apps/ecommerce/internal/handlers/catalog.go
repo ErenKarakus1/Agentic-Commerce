@@ -30,6 +30,29 @@ func RegisterCatalogRoutes(router *gin.Engine, service *services.CatalogService,
 	api.GET("/orders/:id", getOrderHandler(service))
 	api.GET("/internal/orders/:id/payment-details", getOrderPaymentDetailsHandler(service, paymentServiceKey))
 	api.POST("/internal/orders/:id/payment-confirmation", confirmOrderPaymentHandler(service, paymentServiceKey))
+	api.POST("/internal/orders/:id/payment-failure", failOrderPaymentHandler(service, agentServiceKey))
+}
+
+func failOrderPaymentHandler(service *services.CatalogService, agentServiceKey string) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		if !requireServiceKey(ctx, "X-Ecommerce-Agent-Service-Key", agentServiceKey, "Agent order service is not configured") {
+			return
+		}
+		orderID, err := uuid.Parse(ctx.Param("id"))
+		if err != nil || orderID == uuid.Nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid order id"})
+			return
+		}
+		if err := service.FailOrderPayment(ctx.Request.Context(), orderID); errors.Is(err, repository.ErrOrderNotFound) {
+			ctx.JSON(http.StatusNotFound, gin.H{"error": "order not found"})
+		} else if errors.Is(err, repository.ErrOrderPaymentNotPending) {
+			ctx.JSON(http.StatusConflict, gin.H{"error": "order payment is not pending"})
+		} else if err != nil {
+			internalError(ctx, err)
+		} else {
+			ctx.Status(http.StatusNoContent)
+		}
+	}
 }
 
 func getOrderHandler(service *services.CatalogService) gin.HandlerFunc {

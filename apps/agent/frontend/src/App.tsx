@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 
 type Product = { id: string; name: string; description: string; price_cents: number; currency: string; stock: number }
-type SearchResult = { criteria: { intent: string; search_terms: string[]; min_price_cents: number | null; max_price_cents: number | null; max_total_cents: number | null; currency: string | null; shop_name: string | null; in_stock_only: boolean; sort_by: string }; results: { product: Product; shop_name: string; matched_term: string }[]; comparison?: { summary: string; tradeoffs: string[]; recommended_product_id: string | null; recommendation_reason: string } }
+type SearchResult = { criteria: { intent: string; quantity: number; scheduled_at?: string | null; search_terms: string[]; min_price_cents: number | null; max_price_cents: number | null; max_total_cents: number | null; currency: string | null; shop_name: string | null; in_stock_only: boolean; sort_by: string }; results: { product: Product; shop_name: string; matched_term: string }[]; comparison?: { summary: string; tradeoffs: string[]; recommended_product_id: string | null; recommendation_reason: string }; action?: { kind: 'purchase' | 'schedule'; order: Order; payment: Payment } }
 type OrderItem = { product_id: string; product_name: string; quantity: number; subtotal_cents: number }
 type Order = { id: string; status: string; total_cents: number; currency: string; items: OrderItem[]; created_at: string }
 type Payment = { id: string; order_id: string; amount_cents: number; currency: string; status: string; scheduled_at?: string; created_at: string }
@@ -56,9 +56,20 @@ export default function App() {
     event.preventDefault(); if (!prompt.trim()) return
     setBusy('search'); clearToast(); setPurchase(null)
     try {
-      const result = await request<SearchResult>('/api/v1/search', json({ request: prompt.trim() }))
+      const result = await request<SearchResult>('/api/v1/search', {
+        ...json({ request: prompt.trim(), time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+        headers: { 'Content-Type': 'application/json', ...(apiKey.trim() ? { 'X-Agent-API-Key': apiKey.trim() } : {}), ...(paymentToken.trim() ? { 'X-Payment-Agent-Token': paymentToken.trim() } : {}) },
+      })
       setSearch(result); setSelected({})
       if (result.criteria.max_total_cents != null) setMaxTotal((result.criteria.max_total_cents / 100).toFixed(2))
+      if (result.action) {
+        setPurchase({ order: result.action.order, payment: result.action.payment })
+        notify('success', result.action.kind === 'schedule' ? 'I found a match and scheduled the payment.' : 'I found a match and completed the purchase.')
+        if (result.action.kind === 'schedule') await loadSchedules()
+        else await loadHistory()
+      } else if (result.criteria.intent === 'purchase' || result.criteria.intent === 'schedule') {
+        notify('error', 'I could not find an available match within those constraints. Try a broader request.')
+      }
     } catch (reason) { fail(reason) } finally { setBusy('') }
   }
   async function loadHistory() {
@@ -101,7 +112,7 @@ export default function App() {
   return <div className="shell">
     <header className="top"><a className="brand" href="#top"><span>✳</span> commonmarket <small>PERSONAL SHOPPER</small></a><div className="live"><i /> Your Agent is ready</div></header>
     <main id="top">
-      <section className="hero"><div><div className="eyebrow">YOUR PERSONAL SHOPPER <b>✳</b></div><h1>Tell me what<br /><em>you have in mind.</em></h1><p>I’ll search across the shops, turn your words into useful constraints, and help you buy or schedule a purchase.</p></div><aside className="hero-note"><span>01—03</span><b>Find with<br />intention.</b><small>Search · compare · purchase</small></aside></section>
+      <section className="hero"><div><div className="eyebrow">YOUR PERSONAL SHOPPER <b>✳</b></div><h1>Tell me what<br /><em>you have in mind.</em></h1><p>Ask to find or compare for suggestions. Say “buy” to let the Agent choose the strongest match and pay within your token limits, or “schedule” with a time.</p></div><aside className="hero-note"><span>01—03</span><b>Find with<br />intention.</b><small>Find · compare · buy · schedule</small></aside></section>
       <section className="columns">
         <div className="primary">
           <form className="panel search-panel" onSubmit={find}><div className="panel-head"><div><span className="eyebrow">START WITH A REQUEST</span><h2>What are we looking for?</h2></div><span className="step">01 / SEARCH</span></div><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="A handmade housewarming gift under $80, maybe ceramic, available now…" rows={4} /><button className="button dark" disabled={busy === 'search' || !prompt.trim()}>{busy === 'search' ? 'Thinking…' : <>Find good matches <b>↗</b></>}</button></form>
