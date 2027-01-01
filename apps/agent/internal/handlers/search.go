@@ -22,7 +22,45 @@ func RegisterRoutes(router *gin.Engine, service *services.AgentService, agentAPI
 	router.POST("/api/v1/scheduled-purchases", scheduledPurchaseHandler(service, agentAPIKey))
 	router.GET("/api/v1/purchase-history", purchaseHistoryHandler(service, agentAPIKey))
 	router.GET("/api/v1/scheduled-purchases/:id", scheduledPaymentStatusHandler(service, agentAPIKey))
+	router.DELETE("/api/v1/scheduled-purchases/:id", cancelScheduledPaymentHandler(service, agentAPIKey))
 	router.GET("/api/v1/scheduled-purchases", scheduledPaymentsHandler(service, agentAPIKey))
+}
+
+func cancelScheduledPaymentHandler(service *services.AgentService, agentAPIKey string) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		if agentAPIKey == "" {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "scheduled payment cancellation is not configured"})
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(ctx.GetHeader("X-Agent-API-Key")), []byte(agentAPIKey)) != 1 {
+			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			return
+		}
+		paymentID, err := uuid.Parse(ctx.Param("id"))
+		if err != nil || paymentID == uuid.Nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid payment id"})
+			return
+		}
+		payment, err := service.CancelScheduledPayment(ctx.Request.Context(), paymentID)
+		if errors.Is(err, services.ErrScheduledPaymentNotFound) {
+			ctx.JSON(http.StatusNotFound, gin.H{"error": "scheduled payment not found"})
+			return
+		}
+		if errors.Is(err, services.ErrScheduledPaymentNotCancellable) {
+			ctx.JSON(http.StatusConflict, gin.H{"code": "schedule_not_cancellable", "error": "This schedule has already started or finished and can no longer be cancelled."})
+			return
+		}
+		if errors.Is(err, paymentclient.ErrStatusLookupNotConfigured) {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "scheduled payment cancellation is not configured"})
+			return
+		}
+		if err != nil {
+			log.Printf("scheduled payment cancellation failed: %v", err)
+			ctx.JSON(http.StatusBadGateway, gin.H{"error": "could not cancel scheduled payment"})
+			return
+		}
+		ctx.JSON(http.StatusOK, payment)
+	}
 }
 
 func scheduledPaymentsHandler(service *services.AgentService, agentAPIKey string) gin.HandlerFunc {

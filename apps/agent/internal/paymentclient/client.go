@@ -27,6 +27,7 @@ func New(baseURL, internalKey string) *Client {
 
 var ErrPaymentNotFound = errors.New("payment not found")
 var ErrStatusLookupNotConfigured = errors.New("payment status lookup is not configured")
+var ErrScheduledPaymentNotCancellable = errors.New("scheduled payment can no longer be cancelled")
 
 type ProviderError struct {
 	Code       string
@@ -98,6 +99,37 @@ func (c *Client) ListScheduledPayments(ctx context.Context, agentID uuid.UUID) (
 		return nil, fmt.Errorf("decode scheduled payment response: %w", err)
 	}
 	return payments, nil
+}
+
+func (c *Client) CancelScheduledPayment(ctx context.Context, agentID, paymentID uuid.UUID) (models.Payment, error) {
+	if strings.TrimSpace(c.internalKey) == "" {
+		return models.Payment{}, ErrStatusLookupNotConfigured
+	}
+	path := c.baseURL + "/api/v1/internal/agents/" + agentID.String() + "/scheduled-payments/" + paymentID.String()
+	request, err := http.NewRequestWithContext(ctx, http.MethodDelete, path, nil)
+	if err != nil {
+		return models.Payment{}, fmt.Errorf("create scheduled payment cancellation request: %w", err)
+	}
+	request.Header.Set("X-Payment-Provider-Service-Key", c.internalKey)
+	response, err := c.http.Do(request)
+	if err != nil {
+		return models.Payment{}, fmt.Errorf("call Payment Provider: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusConflict {
+		return models.Payment{}, ErrScheduledPaymentNotCancellable
+	}
+	if response.StatusCode == http.StatusNotFound {
+		return models.Payment{}, ErrPaymentNotFound
+	}
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		return models.Payment{}, readProviderError(response)
+	}
+	var payment models.Payment
+	if err := json.NewDecoder(response.Body).Decode(&payment); err != nil {
+		return models.Payment{}, fmt.Errorf("decode scheduled payment cancellation response: %w", err)
+	}
+	return payment, nil
 }
 
 func (c *Client) CreatePayment(ctx context.Context, token string, order models.Order) (models.Payment, error) {

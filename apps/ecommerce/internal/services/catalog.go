@@ -96,6 +96,13 @@ func (s *CatalogService) FailOrderPayment(ctx context.Context, orderID uuid.UUID
 	return s.repository.FailOrderPayment(ctx, orderID)
 }
 
+func (s *CatalogService) CancelOrderPayment(ctx context.Context, orderID uuid.UUID) error {
+	if orderID == uuid.Nil {
+		return errors.New("order_id is required")
+	}
+	return s.repository.CancelOrderPayment(ctx, orderID)
+}
+
 func (s *CatalogService) GetOrderPaymentDetails(ctx context.Context, orderID uuid.UUID) (models.OrderPaymentDetails, error) {
 	if orderID == uuid.Nil {
 		return models.OrderPaymentDetails{}, errors.New("order_id is required")

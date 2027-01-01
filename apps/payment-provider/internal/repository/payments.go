@@ -76,24 +76,30 @@ RETURNING id, order_id, agent_id, payment_reference, amount_cents, trim(currency
 	return payment, err
 }
 
-func (r *PaymentRepository) CreateScheduledPayment(ctx context.Context, req models.CreateScheduledPaymentRequest, agentID, reference uuid.UUID) (models.Payment, error) {
+func (r *PaymentRepository) CreateScheduledPayment(ctx context.Context, req models.CreateScheduledPaymentRequest, agentID, agentTokenID, reference uuid.UUID) (models.Payment, error) {
 	var payment models.Payment
 	err := r.pool.QueryRow(ctx, `
-INSERT INTO payments(order_id, agent_id, payment_reference, amount_cents, currency, status, scheduled_at)
-VALUES ($1, $2, $3, $4, upper($5), 'scheduled', $6)
-RETURNING id, order_id, agent_id, payment_reference, amount_cents, trim(currency), status, created_at, scheduled_at`,
-		req.OrderID, agentID, reference, req.AmountCents, strings.TrimSpace(req.Currency), req.ScheduledAt).
-		Scan(&payment.ID, &payment.OrderID, &payment.AgentID, &payment.PaymentReference, &payment.AmountCents, &payment.Currency, &payment.Status, &payment.CreatedAt, &payment.ScheduledAt)
+	INSERT INTO payments(order_id, agent_id, agent_token_id, payment_reference, amount_cents, currency, status, scheduled_at)
+	VALUES ($1, $2, $3, $4, $5, upper($6), 'scheduled', $7)
+	RETURNING id, order_id, agent_id, agent_token_id, payment_reference, amount_cents, trim(currency), status, created_at, scheduled_at`,
+		req.OrderID, agentID, agentTokenID, reference, req.AmountCents, strings.TrimSpace(req.Currency), req.ScheduledAt).
+		Scan(&payment.ID, &payment.OrderID, &payment.AgentID, &payment.AgentTokenID, &payment.PaymentReference, &payment.AmountCents, &payment.Currency, &payment.Status, &payment.CreatedAt, &payment.ScheduledAt)
 	return payment, err
 }
 
-func (r *PaymentRepository) ListDueScheduled(ctx context.Context, limit int) ([]models.Payment, error) {
+func (r *PaymentRepository) ClaimDueScheduled(ctx context.Context, limit int) ([]models.Payment, error) {
 	rows, err := r.pool.Query(ctx, `
-SELECT id, order_id, agent_id, payment_reference, amount_cents, trim(currency), status, created_at, scheduled_at
-FROM payments
-WHERE status = 'scheduled' AND scheduled_at <= now()
-ORDER BY scheduled_at, id
-LIMIT $1`, limit)
+	WITH due AS (
+		SELECT id FROM payments
+		WHERE status = 'scheduled' AND scheduled_at <= now()
+		ORDER BY scheduled_at, id
+		LIMIT $1
+		FOR UPDATE SKIP LOCKED
+	)
+	UPDATE payments p SET status = 'processing', updated_at = now()
+	FROM due WHERE p.id = due.id
+	RETURNING p.id, p.order_id, p.agent_id, p.agent_token_id, p.payment_reference, p.amount_cents,
+		trim(p.currency), p.status, p.created_at, p.scheduled_at`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -101,12 +107,87 @@ LIMIT $1`, limit)
 	payments := make([]models.Payment, 0)
 	for rows.Next() {
 		var payment models.Payment
-		if err := rows.Scan(&payment.ID, &payment.OrderID, &payment.AgentID, &payment.PaymentReference, &payment.AmountCents, &payment.Currency, &payment.Status, &payment.CreatedAt, &payment.ScheduledAt); err != nil {
+		if err := rows.Scan(&payment.ID, &payment.OrderID, &payment.AgentID, &payment.AgentTokenID, &payment.PaymentReference, &payment.AmountCents, &payment.Currency, &payment.Status, &payment.CreatedAt, &payment.ScheduledAt); err != nil {
 			return nil, err
 		}
 		payments = append(payments, payment)
 	}
 	return payments, rows.Err()
+}
+
+func (r *PaymentRepository) ReschedulePayment(ctx context.Context, paymentID uuid.UUID) error {
+	_, err := r.pool.Exec(ctx, `
+UPDATE payments SET status = 'scheduled', updated_at = now()
+WHERE id = $1 AND status = 'processing' AND scheduled_at IS NOT NULL`, paymentID)
+	return err
+}
+
+func (r *PaymentRepository) RecoverStaleScheduled(ctx context.Context) error {
+	_, err := r.pool.Exec(ctx, `
+UPDATE payments SET status = 'scheduled', updated_at = now()
+WHERE status = 'processing' AND scheduled_at IS NOT NULL AND updated_at < now() - interval '1 minute'`)
+	return err
+}
+
+var ErrScheduleNotCancellable = errors.New("scheduled payment can no longer be cancelled")
+
+func (r *PaymentRepository) BeginCancelScheduledPayment(ctx context.Context, paymentID, agentID uuid.UUID) (models.Payment, error) {
+	var payment models.Payment
+	err := r.pool.QueryRow(ctx, `
+UPDATE payments SET status = 'canceling', updated_at = now()
+WHERE id = $1 AND agent_id = $2 AND status = 'scheduled' AND scheduled_at > now()
+RETURNING id, order_id, agent_id, agent_token_id, payment_reference, amount_cents, trim(currency), status, created_at, scheduled_at`, paymentID, agentID).
+		Scan(&payment.ID, &payment.OrderID, &payment.AgentID, &payment.AgentTokenID, &payment.PaymentReference, &payment.AmountCents, &payment.Currency, &payment.Status, &payment.CreatedAt, &payment.ScheduledAt)
+	if err == nil {
+		return payment, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return models.Payment{}, err
+	}
+	err = r.pool.QueryRow(ctx, `
+SELECT id, order_id, agent_id, agent_token_id, payment_reference, amount_cents, trim(currency), status, created_at, scheduled_at
+FROM payments WHERE id = $1 AND agent_id = $2 AND scheduled_at IS NOT NULL`, paymentID, agentID).
+		Scan(&payment.ID, &payment.OrderID, &payment.AgentID, &payment.AgentTokenID, &payment.PaymentReference, &payment.AmountCents, &payment.Currency, &payment.Status, &payment.CreatedAt, &payment.ScheduledAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return models.Payment{}, ErrPaymentNotFound
+	}
+	if err != nil {
+		return models.Payment{}, err
+	}
+	if payment.Status == "canceling" || payment.Status == "cancelled" {
+		return payment, nil
+	}
+	return models.Payment{}, ErrScheduleNotCancellable
+}
+
+func (r *PaymentRepository) FinalizeCancelScheduledPayment(ctx context.Context, paymentID uuid.UUID) (models.Payment, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return models.Payment{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	var payment models.Payment
+	err = tx.QueryRow(ctx, `
+UPDATE payments SET status = 'cancelled', updated_at = now()
+WHERE id = $1 AND status = 'canceling'
+RETURNING id, order_id, agent_id, agent_token_id, payment_reference, amount_cents, trim(currency), status, created_at, scheduled_at`, paymentID).
+		Scan(&payment.ID, &payment.OrderID, &payment.AgentID, &payment.AgentTokenID, &payment.PaymentReference, &payment.AmountCents, &payment.Currency, &payment.Status, &payment.CreatedAt, &payment.ScheduledAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return models.Payment{}, ErrScheduleNotCancellable
+	}
+	if err != nil {
+		return models.Payment{}, err
+	}
+	if payment.AgentTokenID != uuid.Nil {
+		if _, err := tx.Exec(ctx, `UPDATE agent_tokens SET spent_cents = GREATEST(0, spent_cents - $2) WHERE id = $1`, payment.AgentTokenID, payment.AmountCents); err != nil {
+			return models.Payment{}, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return models.Payment{}, err
+	}
+	return payment, nil
 }
 
 func (r *PaymentRepository) MarkPaymentSucceeded(ctx context.Context, paymentID uuid.UUID) (models.Payment, error) {

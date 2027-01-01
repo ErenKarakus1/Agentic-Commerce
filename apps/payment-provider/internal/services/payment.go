@@ -117,14 +117,45 @@ func (s *PaymentService) CreateScheduledPayment(ctx context.Context, rawToken st
 	if err != nil {
 		return models.Payment{}, err
 	}
-	return s.payments.CreateScheduledPayment(ctx, req, tokenRecord.AgentID, reference)
+	return s.payments.CreateScheduledPayment(ctx, req, tokenRecord.AgentID, tokenRecord.ID, reference)
+}
+
+func (s *PaymentService) CancelScheduledPayment(ctx context.Context, agentID, paymentID uuid.UUID) (models.Payment, error) {
+	if agentID == uuid.Nil || paymentID == uuid.Nil {
+		return models.Payment{}, repository.ErrScheduleNotCancellable
+	}
+	payment, err := s.payments.BeginCancelScheduledPayment(ctx, paymentID, agentID)
+	if err != nil {
+		return models.Payment{}, err
+	}
+	if payment.Status == "cancelled" {
+		return payment, nil
+	}
+	if err := s.cancelEcommerceOrder(ctx, payment.OrderID); err != nil {
+		return models.Payment{}, fmt.Errorf("schedule is canceling but Ecommerce could not release the order: %w", err)
+	}
+	if payment.AgentTokenID != uuid.Nil {
+		tokenHash, err := s.payments.AgentTokenHash(ctx, payment.AgentTokenID)
+		if err != nil && !errors.Is(err, repository.ErrAgentTokenNotFound) {
+			return models.Payment{}, fmt.Errorf("load scheduled payment token: %w", err)
+		}
+		if err == nil {
+			if err := s.tokens.ReleasePaymentReservation(ctx, tokenHash, payment.ID.String(), payment.AmountCents); err != nil {
+				return models.Payment{}, err
+			}
+		}
+	}
+	return s.payments.FinalizeCancelScheduledPayment(ctx, payment.ID)
 }
 
 func (s *PaymentService) RunScheduledPayments(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	for {
-		payments, err := s.payments.ListDueScheduled(ctx, 25)
+		if err := s.payments.RecoverStaleScheduled(ctx); err != nil {
+			log.Printf("recover stale scheduled payments: %v", err)
+		}
+		payments, err := s.payments.ClaimDueScheduled(ctx, 25)
 		if err != nil {
 			log.Printf("load due scheduled payments: %v", err)
 		} else {
@@ -134,6 +165,9 @@ func (s *PaymentService) RunScheduledPayments(ctx context.Context) {
 				}
 				if err := s.confirmEcommerceOrder(ctx, payment); err != nil {
 					log.Printf("confirm scheduled payment %d: %v", payment.ID, err)
+					if resetErr := s.payments.ReschedulePayment(ctx, payment.ID); resetErr != nil {
+						log.Printf("reset scheduled payment %d: %v", payment.ID, resetErr)
+					}
 					continue
 				}
 				if _, err := s.payments.MarkPaymentSucceeded(ctx, payment.ID); err != nil {
@@ -147,6 +181,24 @@ func (s *PaymentService) RunScheduledPayments(ctx context.Context) {
 		case <-ticker.C:
 		}
 	}
+}
+
+func (s *PaymentService) cancelEcommerceOrder(ctx context.Context, orderID uuid.UUID) error {
+	url := s.ecommerceURL + "/api/v1/internal/orders/" + orderID.String() + "/payment-cancellation"
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
+	if err != nil {
+		return fmt.Errorf("create ecommerce cancellation request: %w", err)
+	}
+	request.Header.Set("X-Payment-Service-Key", s.ecommerceKey)
+	response, err := s.client.Do(request)
+	if err != nil {
+		return fmt.Errorf("cancel ecommerce order: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		return fmt.Errorf("ecommerce order cancellation returned HTTP %d", response.StatusCode)
+	}
+	return nil
 }
 
 func (s *PaymentService) verifyEcommerceOrder(ctx context.Context, req models.CreatePaymentRequest) error {

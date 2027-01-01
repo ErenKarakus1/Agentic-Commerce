@@ -20,6 +20,40 @@ func RegisterPaymentRoutes(router *gin.Engine, service *services.PaymentService,
 	router.POST("/api/v1/scheduled-payments", createScheduledPaymentHandler(service))
 	router.GET("/api/v1/internal/payments/:id", getPaymentHandler(service, internalKey))
 	router.GET("/api/v1/internal/agents/:agent_id/scheduled-payments", listScheduledPaymentsHandler(service, internalKey))
+	router.DELETE("/api/v1/internal/agents/:agent_id/scheduled-payments/:id", cancelScheduledPaymentHandler(service, internalKey))
+}
+
+func cancelScheduledPaymentHandler(service *services.PaymentService, internalKey string) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		if internalKey == "" {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "scheduled payment cancellation is not configured"})
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(ctx.GetHeader("X-Payment-Provider-Service-Key")), []byte(internalKey)) != 1 {
+			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			return
+		}
+		agentID, agentErr := uuid.Parse(ctx.Param("agent_id"))
+		paymentID, paymentErr := uuid.Parse(ctx.Param("id"))
+		if agentErr != nil || agentID == uuid.Nil || paymentErr != nil || paymentID == uuid.Nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid agent or payment id"})
+			return
+		}
+		payment, err := service.CancelScheduledPayment(ctx.Request.Context(), agentID, paymentID)
+		if errors.Is(err, repository.ErrPaymentNotFound) {
+			ctx.JSON(http.StatusNotFound, gin.H{"error": "scheduled payment not found"})
+			return
+		}
+		if errors.Is(err, repository.ErrScheduleNotCancellable) {
+			ctx.JSON(http.StatusConflict, gin.H{"code": "schedule_not_cancellable", "error": "This schedule has already started or finished and can no longer be cancelled."})
+			return
+		}
+		if err != nil {
+			internalError(ctx, err)
+			return
+		}
+		ctx.JSON(http.StatusOK, payment)
+	}
 }
 
 func listScheduledPaymentsHandler(service *services.PaymentService, internalKey string) gin.HandlerFunc {

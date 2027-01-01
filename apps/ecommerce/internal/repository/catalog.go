@@ -336,6 +336,38 @@ WHERE oi.order_id = $1 AND oi.product_id = p.id`, orderID); err != nil {
 	return tx.Commit(ctx)
 }
 
+func (r *CatalogRepository) CancelOrderPayment(ctx context.Context, orderID uuid.UUID) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var status string
+	if err := tx.QueryRow(ctx, `SELECT status FROM orders WHERE id = $1 FOR UPDATE`, orderID).Scan(&status); errors.Is(err, pgx.ErrNoRows) {
+		return ErrOrderNotFound
+	} else if err != nil {
+		return err
+	}
+	if status == "cancelled" {
+		return nil
+	}
+	if status != "pending_payment" {
+		return ErrOrderNotPayable
+	}
+	if _, err := tx.Exec(ctx, `
+UPDATE products p
+SET stock = p.stock + oi.quantity
+FROM order_items oi
+WHERE oi.order_id = $1 AND oi.product_id = p.id`, orderID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE orders SET status = 'cancelled', updated_at = now() WHERE id = $1`, orderID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 func (r *CatalogRepository) GetOrderPaymentDetails(ctx context.Context, orderID uuid.UUID) (models.OrderPaymentDetails, error) {
 	var details models.OrderPaymentDetails
 	err := r.pool.QueryRow(ctx, `

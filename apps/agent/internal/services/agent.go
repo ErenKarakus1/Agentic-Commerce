@@ -21,6 +21,7 @@ var ErrPurchaseNotConfigured = errors.New("agent payment token is not configured
 var ErrAgentIdentityNotConfigured = errors.New("agent identity is not configured")
 var ErrPurchaseHistorySave = errors.New("purchase succeeded but history could not be saved")
 var ErrScheduledPaymentNotFound = errors.New("scheduled payment not found")
+var ErrScheduledPaymentNotCancellable = errors.New("scheduled payment can no longer be cancelled")
 
 type AgentService struct {
 	parser       llm.Parser
@@ -205,6 +206,23 @@ func (s *AgentService) ScheduledPayments(ctx context.Context) ([]models.Payment,
 		return nil, ErrAgentIdentityNotConfigured
 	}
 	return s.payments.ListScheduledPayments(ctx, s.agentID)
+}
+
+func (s *AgentService) CancelScheduledPayment(ctx context.Context, paymentID uuid.UUID) (models.Payment, error) {
+	if s.agentID == uuid.Nil {
+		return models.Payment{}, ErrAgentIdentityNotConfigured
+	}
+	if paymentID == uuid.Nil {
+		return models.Payment{}, ErrScheduledPaymentNotFound
+	}
+	payment, err := s.payments.CancelScheduledPayment(ctx, s.agentID, paymentID)
+	if errors.Is(err, paymentclient.ErrPaymentNotFound) {
+		return models.Payment{}, ErrScheduledPaymentNotFound
+	}
+	if errors.Is(err, paymentclient.ErrScheduledPaymentNotCancellable) {
+		return models.Payment{}, ErrScheduledPaymentNotCancellable
+	}
+	return payment, err
 }
 
 func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (models.SearchResponse, error) {

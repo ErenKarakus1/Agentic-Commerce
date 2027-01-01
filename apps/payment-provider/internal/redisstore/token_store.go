@@ -38,6 +38,19 @@ redis.call('SET', KEYS[1], cjson.encode(record), 'PX', ttl)
 return {'reserved', cjson.encode(record)}
 `)
 
+var releasePaymentScript = redis.NewScript(`
+local created = redis.call('SET', KEYS[2], '1', 'NX', 'EX', ARGV[2])
+if not created then return 'already_released' end
+local raw = redis.call('GET', KEYS[1])
+if not raw then return 'missing' end
+local record = cjson.decode(raw)
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl <= 0 then return 'missing' end
+record.spent_cents = math.max(0, tonumber(record.spent_cents) - tonumber(ARGV[1]))
+redis.call('SET', KEYS[1], cjson.encode(record), 'PX', ttl)
+return 'released'
+`)
+
 func NewTokenStore(address, password string, database int) (*TokenStore, error) {
 	client := redis.NewClient(&redis.Options{Addr: address, Password: password, DB: database})
 	if err := client.Ping(context.Background()).Err(); err != nil {
@@ -98,4 +111,14 @@ func (s *TokenStore) ReservePayment(ctx context.Context, tokenHash string, amoun
 	default:
 		return models.AgentTokenRecord{}, fmt.Errorf("unexpected Redis reservation status %q", status)
 	}
+}
+
+func (s *TokenStore) ReleasePaymentReservation(ctx context.Context, tokenHash string, paymentID string, amountCents int64) error {
+	_, err := releasePaymentScript.Run(ctx, s.client,
+		[]string{"payment:agent-token:" + tokenHash, "payment:reservation-release:" + paymentID},
+		strconv.FormatInt(amountCents, 10), "31536000").Result()
+	if err != nil {
+		return fmt.Errorf("release token payment reservation: %w", err)
+	}
+	return nil
 }

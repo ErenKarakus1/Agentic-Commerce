@@ -15,6 +15,7 @@ type Payment struct {
 	ID               uuid.UUID  `json:"id"`
 	OrderID          uuid.UUID  `json:"order_id"`
 	AgentID          uuid.UUID  `json:"agent_id"`
+	AgentTokenID     uuid.UUID  `json:"-"`
 	PaymentReference uuid.UUID  `json:"payment_reference"`
 	AmountCents      int64      `json:"amount_cents"`
 	Currency         string     `json:"currency"`
