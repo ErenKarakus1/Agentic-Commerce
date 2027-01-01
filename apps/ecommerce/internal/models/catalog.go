@@ -60,3 +60,9 @@ type OrderItem struct {
 	Quantity       int    `json:"quantity"`
 	SubtotalCents  int64  `json:"subtotal_cents"`
 }
+
+type PaymentConfirmationRequest struct {
+	PaymentReference string `json:"payment_reference"`
+	AmountCents      int64  `json:"amount_cents"`
+	Currency         string `json:"currency"`
+}

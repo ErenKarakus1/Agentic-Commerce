@@ -71,6 +71,19 @@ func ValidateCreateOrderRequest(req models.CreateOrderRequest) error {
 	return nil
 }
 
+func ValidatePaymentConfirmationRequest(req models.PaymentConfirmationRequest) error {
+	if strings.TrimSpace(req.PaymentReference) == "" || len([]rune(req.PaymentReference)) > 128 {
+		return errors.New("payment_reference is required and must be at most 128 characters")
+	}
+	if req.AmountCents <= 0 {
+		return errors.New("amount_cents must be positive")
+	}
+	if len(req.Currency) != 3 || !isASCIIAlpha(req.Currency) {
+		return errors.New("currency must be a 3-letter code")
+	}
+	return nil
+}
+
 func isASCIIAlpha(value string) bool {
 	for _, r := range value {
 		if r > unicode.MaxASCII || !unicode.IsLetter(r) {

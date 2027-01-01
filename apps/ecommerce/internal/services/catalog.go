@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/models"
@@ -47,4 +48,14 @@ func (s *CatalogService) CreateOrder(ctx context.Context, req models.CreateOrder
 		return models.Order{}, err
 	}
 	return s.repository.CreateOrder(ctx, req)
+}
+
+func (s *CatalogService) ConfirmOrderPayment(ctx context.Context, orderID int64, req models.PaymentConfirmationRequest) error {
+	if orderID <= 0 {
+		return errors.New("order_id must be a positive integer")
+	}
+	if err := validations.ValidatePaymentConfirmationRequest(req); err != nil {
+		return err
+	}
+	return s.repository.ConfirmOrderPayment(ctx, orderID, req)
 }

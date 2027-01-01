@@ -9,6 +9,7 @@ import (
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/models"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -16,6 +17,10 @@ var ErrShopNotFound = errors.New("shop not found")
 var ErrProductNotFound = errors.New("product not found")
 var ErrInsufficientStock = errors.New("insufficient stock")
 var ErrMixedCurrency = errors.New("products in one order must use the same currency")
+var ErrOrderNotFound = errors.New("order not found")
+var ErrOrderNotPayable = errors.New("order is not awaiting payment")
+var ErrPaymentAmountMismatch = errors.New("payment amount does not match order total")
+var ErrPaymentReferenceConflict = errors.New("payment reference is already associated with another order")
 
 type CatalogRepository struct{ pool *pgxpool.Pool }
 
@@ -184,4 +189,54 @@ VALUES ($1, $2, $3, $4, $5, $6)`, order.ID, item.ProductID, item.ShopID, item.Pr
 
 	order.Items = orderItems
 	return order, nil
+}
+
+func (r *CatalogRepository) ConfirmOrderPayment(ctx context.Context, orderID int64, req models.PaymentConfirmationRequest) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var status, currency, existingReference string
+	var totalCents int64
+	err = tx.QueryRow(ctx, `
+SELECT status, trim(currency), total_cents, COALESCE(payment_reference, '')
+FROM orders
+WHERE id = $1
+FOR UPDATE`, orderID).Scan(&status, &currency, &totalCents, &existingReference)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrOrderNotFound
+	}
+	if err != nil {
+		return err
+	}
+
+	reference := strings.TrimSpace(req.PaymentReference)
+	paidCurrency := strings.ToUpper(strings.TrimSpace(req.Currency))
+	if req.AmountCents != totalCents || paidCurrency != currency {
+		return ErrPaymentAmountMismatch
+	}
+	if status == "paid" {
+		if existingReference == reference {
+			return nil
+		}
+		return ErrOrderNotPayable
+	}
+	if status != "pending_payment" {
+		return ErrOrderNotPayable
+	}
+
+	_, err = tx.Exec(ctx, `
+UPDATE orders
+SET status = 'paid', payment_reference = $2, paid_at = now(), updated_at = now()
+WHERE id = $1`, orderID, reference)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return ErrPaymentReferenceConflict
+		}
+		return err
+	}
+	return tx.Commit(ctx)
 }

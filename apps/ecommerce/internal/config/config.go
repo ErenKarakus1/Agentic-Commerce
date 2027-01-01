@@ -8,16 +8,18 @@ import (
 )
 
 type Config struct {
-	DatabaseURL string
-	HTTPAddress string
+	DatabaseURL       string
+	HTTPAddress       string
+	PaymentServiceKey string
 }
 
 func LoadConfig() Config {
 	_ = godotenv.Load()
 
 	return Config{
-		DatabaseURL: requiredEnv("DATABASE_URL"),
-		HTTPAddress: envOrDefault("HTTP_ADDR", ":8080"),
+		DatabaseURL:       requiredEnv("DATABASE_URL"),
+		HTTPAddress:       envOrDefault("HTTP_ADDR", ":8080"),
+		PaymentServiceKey: os.Getenv("PAYMENT_SERVICE_KEY"),
 	}
 }
 

@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"crypto/subtle"
 	"errors"
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/models"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/repository"
@@ -13,13 +15,62 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func RegisterCatalogRoutes(router *gin.Engine, service *services.CatalogService) {
+func RegisterCatalogRoutes(router *gin.Engine, service *services.CatalogService, paymentServiceKey string) {
 	api := router.Group("/api/v1")
 	api.GET("/shops", listShopsHandler(service))
 	api.POST("/shops", createShopHandler(service))
 	api.GET("/products", listProductsHandler(service))
 	api.POST("/products", createProductHandler(service))
 	api.POST("/orders", createOrderHandler(service))
+	api.POST("/internal/orders/:id/payment-confirmation", confirmOrderPaymentHandler(service, paymentServiceKey))
+}
+
+func confirmOrderPaymentHandler(service *services.CatalogService, paymentServiceKey string) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		if paymentServiceKey == "" {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "payment confirmation is not configured"})
+			return
+		}
+		providedKey := ctx.GetHeader("X-Payment-Service-Key")
+		if subtle.ConstantTimeCompare([]byte(providedKey), []byte(paymentServiceKey)) != 1 {
+			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			return
+		}
+
+		orderID, err := strconv.ParseInt(ctx.Param("id"), 10, 64)
+		if err != nil || orderID <= 0 {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid order id"})
+			return
+		}
+		var req models.PaymentConfirmationRequest
+		if err := ctx.ShouldBindJSON(&req); err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+			return
+		}
+		req.PaymentReference = strings.TrimSpace(req.PaymentReference)
+		req.Currency = strings.ToUpper(strings.TrimSpace(req.Currency))
+		if err := validations.ValidatePaymentConfirmationRequest(req); err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+
+		if err := service.ConfirmOrderPayment(ctx.Request.Context(), orderID, req); err != nil {
+			switch {
+			case errors.Is(err, repository.ErrOrderNotFound):
+				ctx.JSON(http.StatusNotFound, gin.H{"error": "order not found"})
+			case errors.Is(err, repository.ErrOrderNotPayable):
+				ctx.JSON(http.StatusConflict, gin.H{"error": "order is not awaiting payment"})
+			case errors.Is(err, repository.ErrPaymentAmountMismatch):
+				ctx.JSON(http.StatusConflict, gin.H{"error": "payment amount or currency does not match order"})
+			case errors.Is(err, repository.ErrPaymentReferenceConflict):
+				ctx.JSON(http.StatusConflict, gin.H{"error": "payment reference is already in use"})
+			default:
+				internalError(ctx, err)
+			}
+			return
+		}
+		ctx.Status(http.StatusNoContent)
+	}
 }
 
 func listShopsHandler(service *services.CatalogService) gin.HandlerFunc {
