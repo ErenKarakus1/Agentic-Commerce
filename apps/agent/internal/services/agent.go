@@ -243,7 +243,7 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 	}
 	var history []models.PurchaseHistoryEntry
 	var err error
-	if refersToPurchaseHistory(req.Request) && s.agentID != uuid.Nil {
+	if RequestReferencesPurchaseHistory(req.Request) && s.agentID != uuid.Nil {
 		history, err = s.history.List(ctx, s.agentID, 10)
 		if err != nil {
 			return models.SearchResponse{}, err
@@ -400,7 +400,7 @@ func productSearchVariants(term string) []string {
 	return variants
 }
 
-func refersToPurchaseHistory(request string) bool {
+func RequestReferencesPurchaseHistory(request string) bool {
 	request = strings.ToLower(request)
 	for _, phrase := range []string{"usual", "last time", "previous", "before", "bought", "purchased", "my last", "same as"} {
 		if strings.Contains(request, phrase) {

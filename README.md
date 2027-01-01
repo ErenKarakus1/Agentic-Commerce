@@ -266,7 +266,7 @@ The default keys are for local development only. The Compose stack serves HTTP o
 | Payment Provider | `POST`, `GET`, `DELETE` | `/api/v1/agent-tokens` | Administer short-lived Agent tokens |
 | Payment Provider | `POST` | `/api/v1/payments`, `/api/v1/scheduled-payments` | Authorize a payment or schedule with a bearer token |
 
-Ecommerce and Payment Provider administration routes require their configured admin-key headers. Customer-facing order tracking is public and uses the hard-to-guess order UUID as its lookup capability; its response omits internal payment and catalog IDs. Agent order lookups and other service-to-service routes require service keys. Agent purchase, schedule, and history routes require `X-Agent-API-Key`; public search and comparison requests do not. Payment creation requires `Authorization: Bearer <agent-token>`.
+Ecommerce and Payment Provider administration routes require their configured admin-key headers. Customer-facing order tracking is public and uses the hard-to-guess order UUID as its lookup capability; its response omits internal payment and catalog IDs. Agent order lookups and other service-to-service routes require service keys. Agent purchase, schedule, history, and search requests that refer to past purchases require `X-Agent-API-Key`; ordinary public search and comparison requests do not. Payment creation requires `Authorization: Bearer <agent-token>`.
 
 ## Repository layout
 

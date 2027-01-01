@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -33,6 +34,25 @@ func TestProtectedAgentRoutesRejectMissingOrWrongKey(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSearchRequiresAgentKeyBeforeUsingPurchaseHistory(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	RegisterRoutes(router, nil, "agent-secret")
+	for _, key := range []string{"", "wrong-key"} {
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/search", strings.NewReader(`{"request":"List my last purchase items"}`))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("X-Agent-API-Key", key)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized {
+			t.Fatalf("key %q: status = %d, want %d; body=%s", key, response.Code, http.StatusUnauthorized, response.Body.String())
+		}
+		if !strings.Contains(response.Body.String(), "purchase history as a reference") {
+			t.Fatalf("key %q: response did not explain the requirement: %s", key, response.Body.String())
+		}
 	}
 }
 

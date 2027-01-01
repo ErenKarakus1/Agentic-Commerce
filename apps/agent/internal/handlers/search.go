@@ -313,6 +313,16 @@ func searchHandler(service *services.AgentService, agentAPIKey string) gin.Handl
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
+		if services.RequestReferencesPurchaseHistory(req.Request) {
+			if agentAPIKey == "" {
+				ctx.JSON(http.StatusServiceUnavailable, gin.H{"code": "agent_api_key_not_configured", "error": "Agent API key is not configured."})
+				return
+			}
+			if subtle.ConstantTimeCompare([]byte(ctx.GetHeader("X-Agent-API-Key")), []byte(agentAPIKey)) != 1 {
+				ctx.JSON(http.StatusUnauthorized, gin.H{"code": "agent_api_key_required", "error": "Enter the Agent API key in Agent access to use purchase history as a reference."})
+				return
+			}
+		}
 
 		response, err := service.Search(ctx.Request.Context(), req)
 		if err != nil {
