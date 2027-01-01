@@ -1,0 +1,35 @@
+package models
+
+import "time"
+
+type Shop struct {
+	ID          int64     `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type Product struct {
+	ID          int64     `json:"id"`
+	ShopID      int64     `json:"shop_id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	PriceCents  int64     `json:"price_cents"`
+	Currency    string    `json:"currency"`
+	Stock       int       `json:"stock"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type CreateShopRequest struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+type CreateProductRequest struct {
+	ShopID      int64  `json:"shop_id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	PriceCents  int64  `json:"price_cents"`
+	Currency    string `json:"currency"`
+	Stock       int    `json:"stock"`
+}

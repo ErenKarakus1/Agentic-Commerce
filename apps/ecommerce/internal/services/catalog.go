@@ -1,0 +1,43 @@
+package services
+
+import (
+	"context"
+	"strings"
+
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/models"
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/repository"
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/validations"
+)
+
+type CatalogService struct{ repository *repository.CatalogRepository }
+
+func NewCatalogService(repository *repository.CatalogRepository) *CatalogService {
+	return &CatalogService{repository: repository}
+}
+
+func (s *CatalogService) ListShops(ctx context.Context) ([]models.Shop, error) {
+	return s.repository.ListShops(ctx)
+}
+
+func (s *CatalogService) CreateShop(ctx context.Context, req models.CreateShopRequest) (models.Shop, error) {
+	if err := validations.ValidateCreateShopRequest(req); err != nil {
+		return models.Shop{}, err
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	req.Description = strings.TrimSpace(req.Description)
+	return s.repository.CreateShop(ctx, req)
+}
+
+func (s *CatalogService) ListProducts(ctx context.Context, shopID int64, query string) ([]models.Product, error) {
+	return s.repository.ListProducts(ctx, shopID, query)
+}
+
+func (s *CatalogService) CreateProduct(ctx context.Context, req models.CreateProductRequest) (models.Product, error) {
+	if err := validations.ValidateCreateProductRequest(req); err != nil {
+		return models.Product{}, err
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	req.Description = strings.TrimSpace(req.Description)
+	req.Currency = strings.ToUpper(strings.TrimSpace(req.Currency))
+	return s.repository.CreateProduct(ctx, req)
+}
