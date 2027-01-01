@@ -42,9 +42,17 @@ type MatchedProduct struct {
 	MatchedTerm string  `json:"matched_term"`
 }
 
+type ProductComparison struct {
+	Summary              string     `json:"summary"`
+	Tradeoffs            []string   `json:"tradeoffs"`
+	RecommendedProductID *uuid.UUID `json:"recommended_product_id"`
+	RecommendationReason string     `json:"recommendation_reason"`
+}
+
 type SearchResponse struct {
-	Criteria SearchCriteria   `json:"criteria"`
-	Results  []MatchedProduct `json:"results"`
+	Criteria   SearchCriteria     `json:"criteria"`
+	Results    []MatchedProduct   `json:"results"`
+	Comparison *ProductComparison `json:"comparison,omitempty"`
 }
 
 type CreatePurchaseItemRequest struct {

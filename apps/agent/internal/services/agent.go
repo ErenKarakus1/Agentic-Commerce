@@ -278,7 +278,17 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 	if len(results) > 100 {
 		results = results[:100]
 	}
-	return models.SearchResponse{Criteria: criteria, Results: results}, nil
+	searchResponse := models.SearchResponse{Criteria: criteria, Results: results}
+	if criteria.Intent == "compare" && len(results) >= 2 {
+		if comparer, ok := s.parser.(llm.Comparer); ok {
+			comparison, err := comparer.CompareProducts(ctx, req.Request, results)
+			if err != nil {
+				return models.SearchResponse{}, err
+			}
+			searchResponse.Comparison = &comparison
+		}
+	}
+	return searchResponse, nil
 }
 
 func refersToPurchaseHistory(request string) bool {
