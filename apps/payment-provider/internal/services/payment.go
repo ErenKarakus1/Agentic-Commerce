@@ -1,0 +1,108 @@
+package services
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/models"
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/redisstore"
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/repository"
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/validations"
+)
+
+var ErrPaymentIntegrationNotConfigured = errors.New("ecommerce payment callback is not configured")
+var ErrPaymentCallbackFailed = errors.New("ecommerce payment callback failed")
+
+type PaymentService struct {
+	tokens       *redisstore.TokenStore
+	payments     *repository.PaymentRepository
+	ecommerceURL string
+	ecommerceKey string
+	client       *http.Client
+}
+
+func NewPaymentService(tokens *redisstore.TokenStore, payments *repository.PaymentRepository, ecommerceURL, ecommerceKey string) *PaymentService {
+	return &PaymentService{
+		tokens: tokens, payments: payments, ecommerceURL: strings.TrimRight(ecommerceURL, "/"),
+		ecommerceKey: ecommerceKey, client: &http.Client{Timeout: 5 * time.Second},
+	}
+}
+
+func (s *PaymentService) CreatePayment(ctx context.Context, rawToken string, req models.CreatePaymentRequest) (models.Payment, error) {
+	if err := validations.ValidateCreatePaymentRequest(req); err != nil {
+		return models.Payment{}, err
+	}
+	if s.ecommerceKey == "" {
+		return models.Payment{}, ErrPaymentIntegrationNotConfigured
+	}
+	if strings.TrimSpace(rawToken) == "" {
+		return models.Payment{}, redisstore.ErrInvalidAgentToken
+	}
+	req.Currency = strings.ToUpper(strings.TrimSpace(req.Currency))
+
+	tokenHash := sha256.Sum256([]byte(rawToken))
+	tokenRecord, err := s.tokens.ReservePayment(ctx, hex.EncodeToString(tokenHash[:]), req.AmountCents)
+	if err != nil {
+		return models.Payment{}, err
+	}
+
+	reference, err := newPaymentReference()
+	if err != nil {
+		return models.Payment{}, err
+	}
+	payment, err := s.payments.CreateProcessingPayment(ctx, req, tokenRecord.AgentID, reference)
+	if err != nil {
+		return models.Payment{}, err
+	}
+	if err := s.confirmEcommerceOrder(ctx, payment); err != nil {
+		return payment, fmt.Errorf("%w: %v", ErrPaymentCallbackFailed, err)
+	}
+	return s.payments.MarkPaymentSucceeded(ctx, payment.ID)
+}
+
+func (s *PaymentService) confirmEcommerceOrder(ctx context.Context, payment models.Payment) error {
+	payload := models.PaymentConfirmationRequest{
+		PaymentReference: payment.PaymentReference,
+		AmountCents:      payment.AmountCents,
+		Currency:         payment.Currency,
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("encode ecommerce confirmation: %w", err)
+	}
+	url := s.ecommerceURL + "/api/v1/internal/orders/" + strconv.FormatInt(payment.OrderID, 10) + "/payment-confirmation"
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(encoded))
+	if err != nil {
+		return fmt.Errorf("create ecommerce confirmation request: %w", err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-Payment-Service-Key", s.ecommerceKey)
+	response, err := s.client.Do(request)
+	if err != nil {
+		return fmt.Errorf("send ecommerce payment confirmation: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		return fmt.Errorf("ecommerce returned HTTP %d", response.StatusCode)
+	}
+	return nil
+}
+
+func newPaymentReference() (string, error) {
+	raw := make([]byte, 18)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return "pp_" + base64.RawURLEncoding.EncodeToString(raw), nil
+}

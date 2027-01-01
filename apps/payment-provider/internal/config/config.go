@@ -7,11 +7,14 @@ import (
 )
 
 type Config struct {
-	HTTPAddress     string
-	RedisAddress    string
-	RedisPassword   string
-	RedisDB         int
-	PaymentAdminKey string
+	HTTPAddress                string
+	RedisAddress               string
+	RedisPassword              string
+	RedisDB                    int
+	PaymentAdminKey            string
+	DatabaseURL                string
+	EcommerceBaseURL           string
+	EcommercePaymentServiceKey string
 }
 
 func LoadConfig() Config {
@@ -20,12 +23,23 @@ func LoadConfig() Config {
 		log.Fatal("REDIS_DB must be a nonnegative integer")
 	}
 	return Config{
-		HTTPAddress:     envOrDefault("HTTP_ADDR", ":8081"),
-		RedisAddress:    envOrDefault("REDIS_ADDR", "localhost:6379"),
-		RedisPassword:   os.Getenv("REDIS_PASSWORD"),
-		RedisDB:         db,
-		PaymentAdminKey: os.Getenv("PAYMENT_ADMIN_KEY"),
+		HTTPAddress:                envOrDefault("HTTP_ADDR", ":8081"),
+		RedisAddress:               envOrDefault("REDIS_ADDR", "localhost:6379"),
+		RedisPassword:              os.Getenv("REDIS_PASSWORD"),
+		RedisDB:                    db,
+		PaymentAdminKey:            os.Getenv("PAYMENT_ADMIN_KEY"),
+		DatabaseURL:                requiredEnv("DATABASE_URL"),
+		EcommerceBaseURL:           envOrDefault("ECOMMERCE_BASE_URL", "http://localhost:8080"),
+		EcommercePaymentServiceKey: os.Getenv("ECOMMERCE_PAYMENT_SERVICE_KEY"),
 	}
+}
+
+func requiredEnv(key string) string {
+	value := os.Getenv(key)
+	if value == "" {
+		log.Fatalf("%s is not set", key)
+	}
+	return value
 }
 
 func envOrDefault(key, fallback string) string {

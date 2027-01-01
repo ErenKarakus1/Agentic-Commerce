@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/models"
@@ -12,8 +13,26 @@ import (
 )
 
 var ErrTokenCollision = errors.New("generated token already exists")
+var ErrInvalidAgentToken = errors.New("agent token is invalid or expired")
+var ErrPerPaymentLimit = errors.New("payment exceeds the token per-payment limit")
+var ErrTotalSpendLimit = errors.New("payment exceeds the token total spend limit")
 
 type TokenStore struct{ client *redis.Client }
+
+var reservePaymentScript = redis.NewScript(`
+local raw = redis.call('GET', KEYS[1])
+if not raw then return {'missing'} end
+local record = cjson.decode(raw)
+local amount = tonumber(ARGV[1])
+if amount > tonumber(record.max_payment_cents) then return {'per_payment_limit'} end
+local spent = tonumber(record.spent_cents)
+if spent + amount > tonumber(record.max_total_cents) then return {'total_limit'} end
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl <= 0 then return {'missing'} end
+record.spent_cents = spent + amount
+redis.call('SET', KEYS[1], cjson.encode(record), 'PX', ttl)
+return {'reserved', cjson.encode(record)}
+`)
 
 func NewTokenStore(address, password string, database int) (*TokenStore, error) {
 	client := redis.NewClient(&redis.Options{Addr: address, Password: password, DB: database})
@@ -39,4 +58,34 @@ func (s *TokenStore) CreateAgentToken(ctx context.Context, tokenHash string, rec
 		return ErrTokenCollision
 	}
 	return nil
+}
+
+func (s *TokenStore) ReservePayment(ctx context.Context, tokenHash string, amountCents int64) (models.AgentTokenRecord, error) {
+	result, err := reservePaymentScript.Run(ctx, s.client, []string{"payment:agent-token:" + tokenHash}, strconv.FormatInt(amountCents, 10)).Slice()
+	if err != nil {
+		return models.AgentTokenRecord{}, fmt.Errorf("reserve token budget: %w", err)
+	}
+	if len(result) == 0 {
+		return models.AgentTokenRecord{}, errors.New("empty Redis reservation response")
+	}
+	status := fmt.Sprint(result[0])
+	switch status {
+	case "missing":
+		return models.AgentTokenRecord{}, ErrInvalidAgentToken
+	case "per_payment_limit":
+		return models.AgentTokenRecord{}, ErrPerPaymentLimit
+	case "total_limit":
+		return models.AgentTokenRecord{}, ErrTotalSpendLimit
+	case "reserved":
+		if len(result) < 2 {
+			return models.AgentTokenRecord{}, errors.New("missing reserved token record")
+		}
+		var record models.AgentTokenRecord
+		if err := json.Unmarshal([]byte(fmt.Sprint(result[1])), &record); err != nil {
+			return models.AgentTokenRecord{}, fmt.Errorf("decode reserved token record: %w", err)
+		}
+		return record, nil
+	default:
+		return models.AgentTokenRecord{}, fmt.Errorf("unexpected Redis reservation status %q", status)
+	}
 }
