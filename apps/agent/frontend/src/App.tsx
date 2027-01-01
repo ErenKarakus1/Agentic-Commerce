@@ -80,6 +80,13 @@ export default function App() {
     setBusy('schedules')
     try { setScheduled(await request<Payment[]>('/api/v1/scheduled-purchases', { headers: { 'X-Agent-API-Key': apiKey } })) } catch (reason) { fail(reason) } finally { setBusy('') }
   }
+  useEffect(() => {
+    if (!apiKey.trim()) return
+    const timer = window.setTimeout(() => {
+      void (async () => { await loadHistory(); await loadSchedules() })()
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [apiKey])
   async function checkout(scheduledPayment: boolean) {
     if (!apiKey.trim()) { notify('error', 'Enter the Agent API key before purchasing.'); return }
     const items = Object.entries(selected).filter(([, quantity]) => quantity > 0).map(([product_id, quantity]) => ({ product_id, quantity }))
