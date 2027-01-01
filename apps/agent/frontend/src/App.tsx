@@ -74,6 +74,7 @@ export default function App() {
   function fail(reason: unknown) { notify('error', reason instanceof Error ? reason.message : 'Something went wrong') }
   async function find(event: FormEvent) {
     event.preventDefault(); if (!prompt.trim()) return
+    if (!apiKey.trim()) { notify('error', 'Enter the Agent API key before searching or comparing products.'); return }
     setBusy('search'); clearToast(); setPurchase(null)
     try {
       const result = await request<SearchResult>('/api/v1/search', {

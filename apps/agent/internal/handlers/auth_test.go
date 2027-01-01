@@ -15,6 +15,7 @@ func TestProtectedAgentRoutesRejectMissingOrWrongKey(t *testing.T) {
 	router := gin.New()
 	RegisterRoutes(router, nil, "agent-secret")
 	tests := []struct{ name, method, path string }{
+		{"LLM search and comparison", http.MethodPost, "/api/v1/search"},
 		{"purchase", http.MethodPost, "/api/v1/purchases"},
 		{"schedule purchase", http.MethodPost, "/api/v1/scheduled-purchases"},
 		{"purchase history", http.MethodGet, "/api/v1/purchase-history"},
@@ -37,12 +38,12 @@ func TestProtectedAgentRoutesRejectMissingOrWrongKey(t *testing.T) {
 	}
 }
 
-func TestSearchRequiresAgentKeyBeforeUsingPurchaseHistory(t *testing.T) {
+func TestSearchRequiresAgentKeyBeforeCallingLLM(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	RegisterRoutes(router, nil, "agent-secret")
 	for _, key := range []string{"", "wrong-key"} {
-		request := httptest.NewRequest(http.MethodPost, "/api/v1/search", strings.NewReader(`{"request":"List my last purchase items"}`))
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/search", strings.NewReader(`{"request":"Compare kitchen pans"}`))
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("X-Agent-API-Key", key)
 		response := httptest.NewRecorder()
@@ -50,9 +51,22 @@ func TestSearchRequiresAgentKeyBeforeUsingPurchaseHistory(t *testing.T) {
 		if response.Code != http.StatusUnauthorized {
 			t.Fatalf("key %q: status = %d, want %d; body=%s", key, response.Code, http.StatusUnauthorized, response.Body.String())
 		}
-		if !strings.Contains(response.Body.String(), "purchase history as a reference") {
+		if !strings.Contains(response.Body.String(), "before searching or comparing") {
 			t.Fatalf("key %q: response did not explain the requirement: %s", key, response.Body.String())
 		}
+	}
+}
+
+func TestSearchRejectsWhenAgentKeyIsNotConfigured(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	RegisterRoutes(router, nil, "")
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/search", strings.NewReader(`{"request":"Find a pan"}`))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want %d; body=%s", response.Code, http.StatusServiceUnavailable, response.Body.String())
 	}
 }
 

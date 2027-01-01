@@ -304,6 +304,14 @@ func purchaseHistoryHandler(service *services.AgentService, agentAPIKey string) 
 
 func searchHandler(service *services.AgentService, agentAPIKey string) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
+		if agentAPIKey == "" {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"code": "agent_api_key_not_configured", "error": "Agent API key is not configured."})
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(ctx.GetHeader("X-Agent-API-Key")), []byte(agentAPIKey)) != 1 {
+			ctx.JSON(http.StatusUnauthorized, gin.H{"code": "agent_api_key_required", "error": "Enter the Agent API key in Agent access before searching or comparing products."})
+			return
+		}
 		var req models.SearchRequest
 		if err := ctx.ShouldBindJSON(&req); err != nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
@@ -313,17 +321,6 @@ func searchHandler(service *services.AgentService, agentAPIKey string) gin.Handl
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		if services.RequestReferencesPurchaseHistory(req.Request) {
-			if agentAPIKey == "" {
-				ctx.JSON(http.StatusServiceUnavailable, gin.H{"code": "agent_api_key_not_configured", "error": "Agent API key is not configured."})
-				return
-			}
-			if subtle.ConstantTimeCompare([]byte(ctx.GetHeader("X-Agent-API-Key")), []byte(agentAPIKey)) != 1 {
-				ctx.JSON(http.StatusUnauthorized, gin.H{"code": "agent_api_key_required", "error": "Enter the Agent API key in Agent access to use purchase history as a reference."})
-				return
-			}
-		}
-
 		response, err := service.Search(ctx.Request.Context(), req)
 		if err != nil {
 			switch {
@@ -338,10 +335,6 @@ func searchHandler(service *services.AgentService, agentAPIKey string) gin.Handl
 			return
 		}
 		if response.Criteria.Intent == "purchase" || response.Criteria.Intent == "schedule" {
-			if subtle.ConstantTimeCompare([]byte(ctx.GetHeader("X-Agent-API-Key")), []byte(agentAPIKey)) != 1 || agentAPIKey == "" {
-				ctx.JSON(http.StatusUnauthorized, gin.H{"code": "agent_api_key_required", "error": "Enter the Agent API key in Agent access to authorize this purchase."})
-				return
-			}
 			if len(response.Results) == 0 {
 				ctx.JSON(http.StatusOK, response)
 				return
