@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"strings"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/config"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/db"
@@ -27,6 +28,7 @@ func main() {
 
 	router := gin.Default()
 	router.GET("/health", handlers.HealthHandler)
+	handlers.RegisterConfigRoute(router, strings.TrimSpace(cfg.OpenAIAPIKey) != "")
 	handlers.RegisterRoutes(router, agentService, cfg.AgentAPIKey)
 	if err := router.Run(cfg.HTTPAddress); err != nil {
 		log.Fatalf("run HTTP server: %v", err)

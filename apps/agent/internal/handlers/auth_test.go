@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -32,5 +33,27 @@ func TestProtectedAgentRoutesRejectMissingOrWrongKey(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestConfigReportsOpenAIKeyStatusWithoutExposingKey(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	RegisterConfigRoute(router, false)
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/config", nil)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusOK)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if configured, ok := payload["openai_api_key_configured"].(bool); !ok || configured {
+		t.Fatalf("OpenAI configuration status = %#v, want false", payload["openai_api_key_configured"])
+	}
+	if len(payload) != 1 {
+		t.Fatalf("config response contains unexpected fields: %#v", payload)
 	}
 }

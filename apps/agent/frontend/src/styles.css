@@ -9,3 +9,4 @@
 .quantity input{width:100%;height:33px;display:block;margin-top:5px;border:1px solid #e1dfd6;border-radius:5px;padding:0 8px;background:#fffdf9;color:#414239}
 
 .scheduled-actions{display:grid;justify-items:end;gap:5px}.cancel-schedule{border:0;padding:2px 0;color:#a65f4f;background:transparent;font-size:8px}.memory small{overflow-wrap:anywhere}.memory .status{white-space:nowrap}
+.config-state p{margin:14px 0 0;color:#797a70;font-size:12px;line-height:1.7}.config-state code{border-radius:4px;padding:2px 4px;background:#f0eee7;color:#504251;font-size:11px}

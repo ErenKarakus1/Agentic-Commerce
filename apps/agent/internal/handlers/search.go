@@ -26,6 +26,12 @@ func RegisterRoutes(router *gin.Engine, service *services.AgentService, agentAPI
 	router.GET("/api/v1/scheduled-purchases", scheduledPaymentsHandler(service, agentAPIKey))
 }
 
+func RegisterConfigRoute(router *gin.Engine, openAIKeyConfigured bool) {
+	router.GET("/api/v1/config", func(ctx *gin.Context) {
+		ctx.JSON(http.StatusOK, gin.H{"openai_api_key_configured": openAIKeyConfigured})
+	})
+}
+
 func cancelScheduledPaymentHandler(service *services.AgentService, agentAPIKey string) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		if agentAPIKey == "" {

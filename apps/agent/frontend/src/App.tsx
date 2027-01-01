@@ -7,6 +7,7 @@ type Order = { id: string; status: string; total_cents: number; currency: string
 type Payment = { id: string; order_id: string; amount_cents: number; currency: string; status: string; scheduled_at?: string; created_at: string }
 type History = { order_id: string; total_cents: number; currency: string; items: OrderItem[]; purchased_at: string }
 type Toast = { kind: 'error' | 'success'; message: string }
+type OpenAIStatus = 'checking' | 'configured' | 'missing' | 'unavailable'
 const readKey = () => sessionStorage.getItem('agent-api-key') ?? ''
 const money = (cents: number, currency = 'USD') => new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(cents / 100)
 const date = (value: string) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
@@ -28,6 +29,7 @@ const subtractOrderStock = (results: SearchResult['results'], order: Order) => {
 
 export default function App() {
   const [apiKey, setApiKey] = useState(readKey)
+  const [openAIStatus, setOpenAIStatus] = useState<OpenAIStatus>('checking')
   const [paymentToken, setPaymentToken] = useState(() => sessionStorage.getItem('payment-agent-token') ?? '')
   const [prompt, setPrompt] = useState(() => new URLSearchParams(window.location.search).get('request') ?? '')
   const [search, setSearch] = useState<SearchResult | null>(null)
@@ -62,6 +64,13 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => { setToast(null); toastTimer.current = null }, 5000)
   }
   useEffect(() => () => { if (toastTimer.current !== null) window.clearTimeout(toastTimer.current) }, [])
+  useEffect(() => {
+    let mounted = true
+    void request<{ openai_api_key_configured: boolean }>('/api/v1/config')
+      .then((config) => { if (mounted) setOpenAIStatus(config.openai_api_key_configured ? 'configured' : 'missing') })
+      .catch(() => { if (mounted) setOpenAIStatus('unavailable') })
+    return () => { mounted = false }
+  }, [])
   function fail(reason: unknown) { notify('error', reason instanceof Error ? reason.message : 'Something went wrong') }
   async function find(event: FormEvent) {
     event.preventDefault(); if (!prompt.trim()) return
@@ -150,7 +159,7 @@ export default function App() {
       <section className="hero"><div><div className="eyebrow">YOUR PERSONAL SHOPPER <b>✳</b></div><h1>Tell me what<br /><em>you have in mind.</em></h1><p>Ask to find or compare for suggestions. Say “buy” to let the Agent choose the strongest match and pay within your token limits, or “schedule” with a time.</p></div><aside className="hero-note"><span>01—03</span><b>Find with<br />intention.</b><small>Find · compare · buy · schedule</small></aside></section>
       <section className="columns">
         <div className="primary">
-          <form className="panel search-panel" onSubmit={find}><div className="panel-head"><div><span className="eyebrow">START WITH A REQUEST</span><h2>What are we looking for?</h2></div><span className="step">01 / SEARCH</span></div><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="A handmade housewarming gift under $80, maybe ceramic, available now…" rows={4} /><button className="button dark" disabled={busy === 'search' || !prompt.trim()}>{busy === 'search' ? 'Thinking…' : <>Find good matches <b>↗</b></>}</button></form>
+          {openAIStatus === 'configured' ? <form className="panel search-panel" onSubmit={find}><div className="panel-head"><div><span className="eyebrow">START WITH A REQUEST</span><h2>What are we looking for?</h2></div><span className="step">01 / SEARCH</span></div><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="A handmade housewarming gift under $80, maybe ceramic, available now…" rows={4} /><button className="button dark" disabled={busy === 'search' || !prompt.trim()}>{busy === 'search' ? 'Thinking…' : <>Find good matches <b>↗</b></>}</button></form> : <section className="panel search-panel config-state" role="status"><div className="panel-head"><div><span className="eyebrow">AGENT CONFIGURATION</span><h2>{openAIStatus === 'missing' ? 'Natural-language search is unavailable.' : openAIStatus === 'checking' ? 'Checking Agent configuration…' : 'Agent configuration could not be checked.'}</h2></div><span className="step">01 / SEARCH</span></div>{openAIStatus === 'missing' ? <p>OpenAI API key isn’t set. Add <code>OPENAI_API_KEY</code> to <code>.env</code>, restart the Agent with <code>docker compose up -d --build agent</code>, then refresh this page.</p> : openAIStatus === 'unavailable' ? <p>Could not check whether the OpenAI API key is configured. Refresh the page or check that the Agent service is running.</p> : <p>The Agent is checking whether natural-language search is available.</p>}</section>}
           {search && <section className="panel results"><div className="panel-head"><div><span className="eyebrow">THE AGENT HEARD</span><h2>{search.criteria.intent || 'Your request'}</h2></div><span className="step">{search.results.length} FINDS</span></div><div className="chips">{search.criteria.search_terms.map((term) => <span key={term}>{term}</span>)}{search.criteria.shop_name && <span>from {search.criteria.shop_name}</span>}{search.criteria.max_total_cents != null && <span>order ≤ {money(search.criteria.max_total_cents, search.criteria.currency ?? 'USD')}</span>}{search.criteria.max_price_cents != null && <span>item ≤ {money(search.criteria.max_price_cents, search.criteria.currency ?? 'USD')}</span>}{search.criteria.in_stock_only && <span>in stock</span>}</div>
             {search.comparison && <div className="comparison-card"><div className="comparison-heading"><span className="comparison-mark">↔</span><div><span className="eyebrow">SIDE-BY-SIDE THINKING</span><h3>Here’s how they stack up.</h3></div></div><p>{search.comparison.summary}</p>{search.comparison.tradeoffs.length > 0 && <ul>{search.comparison.tradeoffs.map((tradeoff, index) => <li key={`${index}-${tradeoff}`}>{tradeoff}</li>)}</ul>}{search.comparison.recommended_product_id && <div className="recommendation"><b>Agent’s pick: {search.results.find((result) => result.product.id === search.comparison?.recommended_product_id)?.product.name}</b><span>{search.comparison.recommendation_reason}</span></div>}</div>}
             {search.results.map(({ product, shop_name, matched_term }, index) => <article className="result" key={product.id}><div className={`art art-${index % 4}`}>{product.name.slice(0, 1)}</div><div className="result-copy">{search.comparison?.recommended_product_id === product.id && <span className="recommendation-tag">AGENT’S PICK</span>}<span className="eyebrow">{shop_name} · {matched_term || 'MATCH'}</span><h3>{product.name}</h3><p>{product.description || 'A thoughtful find from an independent shop.'}</p><b>{money(product.price_cents, product.currency)}</b><small>{product.stock} available</small></div><label className="quantity">QUANTITY<input type="number" step="1" disabled={product.stock < 1} value={selected[product.id] ?? '0'} onChange={(event) => chooseProduct(product, event.target.value)} /></label></article>)}
