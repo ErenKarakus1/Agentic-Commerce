@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/ecommerceclient"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/llm"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/models"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/paymentclient"
@@ -106,6 +107,11 @@ func scheduledPurchaseHandler(service *services.AgentService, agentAPIKey string
 		}
 		scheduled, err := service.CreateScheduledPurchaseWithToken(ctx.Request.Context(), req, ctx.GetHeader("X-Payment-Agent-Token"))
 		if err != nil {
+			var orderError *ecommerceclient.Error
+			if errors.As(err, &orderError) {
+				ctx.JSON(orderError.StatusCode, gin.H{"code": orderError.Code, "error": orderFailureMessage(orderError)})
+				return
+			}
 			if errors.Is(err, services.ErrSearchNotConfigured) {
 				ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "natural-language constraints are not configured"})
 				return
@@ -158,6 +164,11 @@ func purchaseHandler(service *services.AgentService, agentAPIKey string) gin.Han
 		}
 		purchase, err := service.CreatePurchaseWithToken(ctx.Request.Context(), req, ctx.GetHeader("X-Payment-Agent-Token"))
 		if err != nil {
+			var orderError *ecommerceclient.Error
+			if errors.As(err, &orderError) {
+				ctx.JSON(orderError.StatusCode, gin.H{"code": orderError.Code, "error": orderFailureMessage(orderError)})
+				return
+			}
 			if errors.Is(err, services.ErrSearchNotConfigured) {
 				ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "natural-language constraints are not configured"})
 				return
@@ -190,6 +201,21 @@ func purchaseHandler(service *services.AgentService, agentAPIKey string) gin.Han
 			return
 		}
 		ctx.JSON(http.StatusCreated, purchase)
+	}
+}
+
+func orderFailureMessage(orderError *ecommerceclient.Error) string {
+	switch orderError.Code {
+	case "product_out_of_stock":
+		return "That product no longer has enough stock. Refresh the search and choose an available item or lower the quantity."
+	case "order_budget_exceeded":
+		return "The selected order is above your order ceiling. Lower the quantity or increase the order ceiling in Agent."
+	case "order_constraints_not_met":
+		return "The selected items no longer match the requested price or currency constraints. Review the selection or search again."
+	case "product_unavailable":
+		return "One of the selected products is no longer available. Refresh the search and choose another item."
+	default:
+		return orderError.Message
 	}
 }
 

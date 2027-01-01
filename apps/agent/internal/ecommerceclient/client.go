@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -18,6 +19,36 @@ type Client struct {
 	baseURL    string
 	serviceKey string
 	http       *http.Client
+}
+
+type Error struct {
+	Code       string
+	Message    string
+	StatusCode int
+}
+
+func (e *Error) Error() string { return e.Message }
+
+func readError(response *http.Response) error {
+	body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
+	var payload struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(body, &payload) != nil || strings.TrimSpace(payload.Error) == "" {
+		payload.Error = fmt.Sprintf("Ecommerce returned HTTP %d", response.StatusCode)
+	}
+	code := "order_creation_failed"
+	switch payload.Error {
+	case "one or more products do not have enough stock":
+		code = "product_out_of_stock"
+	case "order total exceeds max_total_cents":
+		code = "order_budget_exceeded"
+	case "order does not satisfy the requested constraints":
+		code = "order_constraints_not_met"
+	case "one or more products were not found":
+		code = "product_unavailable"
+	}
+	return &Error{Code: code, Message: payload.Error, StatusCode: response.StatusCode}
 }
 
 func New(baseURL, serviceKey string) *Client {
@@ -70,7 +101,7 @@ func (c *Client) getJSON(ctx context.Context, path string, target any) error {
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("ecommerce API returned HTTP %d", response.StatusCode)
+		return readError(response)
 	}
 	if err := json.NewDecoder(response.Body).Decode(target); err != nil {
 		return fmt.Errorf("decode ecommerce response: %w", err)
@@ -95,7 +126,7 @@ func (c *Client) postJSON(ctx context.Context, path string, body, target any) er
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("ecommerce API returned HTTP %d", response.StatusCode)
+		return readError(response)
 	}
 	if err := json.NewDecoder(response.Body).Decode(target); err != nil {
 		return fmt.Errorf("decode ecommerce response: %w", err)
