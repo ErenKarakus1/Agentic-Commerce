@@ -20,6 +20,10 @@ func (s *CatalogService) ListShops(ctx context.Context) ([]models.Shop, error) {
 	return s.repository.ListShops(ctx)
 }
 
+func (s *CatalogService) GetShop(ctx context.Context, shopID int64) (models.Shop, error) {
+	return s.repository.GetShop(ctx, shopID)
+}
+
 func (s *CatalogService) CreateShop(ctx context.Context, req models.CreateShopRequest) (models.Shop, error) {
 	if err := validations.ValidateCreateShopRequest(req); err != nil {
 		return models.Shop{}, err
@@ -31,6 +35,10 @@ func (s *CatalogService) CreateShop(ctx context.Context, req models.CreateShopRe
 
 func (s *CatalogService) ListProducts(ctx context.Context, shopID int64, query string) ([]models.Product, error) {
 	return s.repository.ListProducts(ctx, shopID, query)
+}
+
+func (s *CatalogService) GetProduct(ctx context.Context, productID int64) (models.Product, error) {
+	return s.repository.GetProduct(ctx, productID)
 }
 
 func (s *CatalogService) CreateProduct(ctx context.Context, req models.CreateProductRequest) (models.Product, error) {

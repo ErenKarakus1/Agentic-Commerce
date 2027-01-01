@@ -46,6 +46,18 @@ func (r *CatalogRepository) ListShops(ctx context.Context) ([]models.Shop, error
 	return shops, rows.Err()
 }
 
+func (r *CatalogRepository) GetShop(ctx context.Context, shopID int64) (models.Shop, error) {
+	var shop models.Shop
+	err := r.pool.QueryRow(ctx, `
+SELECT id, name, description, created_at
+FROM shops WHERE id = $1`, shopID).
+		Scan(&shop.ID, &shop.Name, &shop.Description, &shop.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return models.Shop{}, ErrShopNotFound
+	}
+	return shop, err
+}
+
 func (r *CatalogRepository) CreateShop(ctx context.Context, req models.CreateShopRequest) (models.Shop, error) {
 	var shop models.Shop
 	err := r.pool.QueryRow(ctx, `
@@ -76,6 +88,18 @@ ORDER BY name, id`, shopID, strings.TrimSpace(query))
 		products = append(products, product)
 	}
 	return products, rows.Err()
+}
+
+func (r *CatalogRepository) GetProduct(ctx context.Context, productID int64) (models.Product, error) {
+	var product models.Product
+	err := r.pool.QueryRow(ctx, `
+SELECT id, shop_id, name, description, price_cents, currency, stock, created_at
+FROM products WHERE id = $1`, productID).
+		Scan(&product.ID, &product.ShopID, &product.Name, &product.Description, &product.PriceCents, &product.Currency, &product.Stock, &product.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return models.Product{}, ErrProductNotFound
+	}
+	return product, err
 }
 
 func (r *CatalogRepository) CreateProduct(ctx context.Context, req models.CreateProductRequest) (models.Product, error) {

@@ -18,11 +18,60 @@ import (
 func RegisterCatalogRoutes(router *gin.Engine, service *services.CatalogService, paymentServiceKey string) {
 	api := router.Group("/api/v1")
 	api.GET("/shops", listShopsHandler(service))
+	api.GET("/shops/:id", getShopHandler(service))
 	api.POST("/shops", createShopHandler(service))
 	api.GET("/products", listProductsHandler(service))
+	api.GET("/products/:id", getProductHandler(service))
 	api.POST("/products", createProductHandler(service))
 	api.POST("/orders", createOrderHandler(service))
 	api.POST("/internal/orders/:id/payment-confirmation", confirmOrderPaymentHandler(service, paymentServiceKey))
+}
+
+func getShopHandler(service *services.CatalogService) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		shopID, ok := parseResourceID(ctx, "shop")
+		if !ok {
+			return
+		}
+		shop, err := service.GetShop(ctx.Request.Context(), shopID)
+		if errors.Is(err, repository.ErrShopNotFound) {
+			ctx.JSON(http.StatusNotFound, gin.H{"error": "shop not found"})
+			return
+		}
+		if err != nil {
+			internalError(ctx, err)
+			return
+		}
+		ctx.JSON(http.StatusOK, shop)
+	}
+}
+
+func getProductHandler(service *services.CatalogService) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		productID, ok := parseResourceID(ctx, "product")
+		if !ok {
+			return
+		}
+		product, err := service.GetProduct(ctx.Request.Context(), productID)
+		if errors.Is(err, repository.ErrProductNotFound) {
+			ctx.JSON(http.StatusNotFound, gin.H{"error": "product not found"})
+			return
+		}
+		if err != nil {
+			internalError(ctx, err)
+			return
+		}
+		ctx.JSON(http.StatusOK, product)
+	}
+}
+
+func parseResourceID(ctx *gin.Context, resource string) (int64, bool) {
+	id, err := strconv.ParseInt(ctx.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid " + resource + " id"})
+		return 0, false
+	}
+	return id, true
 }
 
 func confirmOrderPaymentHandler(service *services.CatalogService, paymentServiceKey string) gin.HandlerFunc {
