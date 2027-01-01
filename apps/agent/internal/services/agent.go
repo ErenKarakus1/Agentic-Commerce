@@ -3,27 +3,52 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/ecommerceclient"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/llm"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/models"
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/paymentclient"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/validations"
 )
 
 var ErrSearchNotConfigured = errors.New("natural-language search is not configured")
+var ErrPurchaseNotConfigured = errors.New("agent payment token is not configured")
 
 type AgentService struct {
-	parser  llm.Parser
-	catalog *ecommerceclient.Client
+	parser       llm.Parser
+	catalog      *ecommerceclient.Client
+	payments     *paymentclient.Client
+	paymentToken string
 }
 
-func NewAgentService(openAIKey, model, ecommerceURL string) *AgentService {
+func NewAgentService(openAIKey, model, ecommerceURL, paymentProviderURL, paymentToken string) *AgentService {
 	return &AgentService{
-		parser:  llm.NewOpenAIParser(openAIKey, model),
-		catalog: ecommerceclient.New(ecommerceURL),
+		parser:       llm.NewOpenAIParser(openAIKey, model),
+		catalog:      ecommerceclient.New(ecommerceURL),
+		payments:     paymentclient.New(paymentProviderURL),
+		paymentToken: paymentToken,
 	}
+}
+
+func (s *AgentService) CreatePurchase(ctx context.Context, req models.CreatePurchaseRequest) (models.PurchaseResponse, error) {
+	if err := validations.ValidateCreatePurchaseRequest(req); err != nil {
+		return models.PurchaseResponse{}, err
+	}
+	if strings.TrimSpace(s.paymentToken) == "" {
+		return models.PurchaseResponse{}, ErrPurchaseNotConfigured
+	}
+	order, err := s.catalog.CreateOrder(ctx, req)
+	if err != nil {
+		return models.PurchaseResponse{}, err
+	}
+	payment, err := s.payments.CreatePayment(ctx, s.paymentToken, order)
+	if err != nil {
+		return models.PurchaseResponse{Order: order}, fmt.Errorf("payment attempt for order %d failed: %w", order.ID, err)
+	}
+	return models.PurchaseResponse{Order: order, Payment: payment}, nil
 }
 
 func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (models.SearchResponse, error) {

@@ -11,11 +11,11 @@ import (
 
 func main() {
 	cfg := config.LoadConfig()
-	agentService := services.NewAgentService(cfg.OpenAIAPIKey, cfg.OpenAIModel, cfg.EcommerceBaseURL)
+	agentService := services.NewAgentService(cfg.OpenAIAPIKey, cfg.OpenAIModel, cfg.EcommerceBaseURL, cfg.PaymentProviderURL, cfg.PaymentAgentToken)
 
 	router := gin.Default()
 	router.GET("/health", handlers.HealthHandler)
-	handlers.RegisterRoutes(router, agentService)
+	handlers.RegisterRoutes(router, agentService, cfg.AgentAPIKey)
 	if err := router.Run(cfg.HTTPAddress); err != nil {
 		log.Fatalf("run HTTP server: %v", err)
 	}

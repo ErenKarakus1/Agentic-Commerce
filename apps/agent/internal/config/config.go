@@ -3,18 +3,24 @@ package config
 import "os"
 
 type Config struct {
-	HTTPAddress      string
-	OpenAIAPIKey     string
-	OpenAIModel      string
-	EcommerceBaseURL string
+	HTTPAddress        string
+	OpenAIAPIKey       string
+	OpenAIModel        string
+	EcommerceBaseURL   string
+	PaymentProviderURL string
+	PaymentAgentToken  string
+	AgentAPIKey        string
 }
 
 func LoadConfig() Config {
 	return Config{
-		HTTPAddress:      envOrDefault("HTTP_ADDR", ":8082"),
-		OpenAIAPIKey:     os.Getenv("OPENAI_API_KEY"),
-		OpenAIModel:      envOrDefault("OPENAI_MODEL", "gpt-6.1-terra"),
-		EcommerceBaseURL: envOrDefault("ECOMMERCE_BASE_URL", "http://localhost:8080"),
+		HTTPAddress:        envOrDefault("HTTP_ADDR", ":8082"),
+		OpenAIAPIKey:       os.Getenv("OPENAI_API_KEY"),
+		OpenAIModel:        envOrDefault("OPENAI_MODEL", "gpt-6.1-terra"),
+		EcommerceBaseURL:   envOrDefault("ECOMMERCE_BASE_URL", "http://localhost:8080"),
+		PaymentProviderURL: envOrDefault("PAYMENT_PROVIDER_URL", "http://localhost:8081"),
+		PaymentAgentToken:  os.Getenv("PAYMENT_AGENT_TOKEN"),
+		AgentAPIKey:        os.Getenv("AGENT_API_KEY"),
 	}
 }
 

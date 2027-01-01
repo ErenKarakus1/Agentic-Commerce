@@ -17,6 +17,29 @@ func ValidateSearchRequest(req models.SearchRequest) error {
 	return nil
 }
 
+func ValidateCreatePurchaseRequest(req models.CreatePurchaseRequest) error {
+	if len(req.Items) == 0 {
+		return errors.New("purchase must contain at least one item")
+	}
+	if len(req.Items) > 50 {
+		return errors.New("purchase cannot contain more than 50 items")
+	}
+	seen := make(map[int64]struct{}, len(req.Items))
+	for _, item := range req.Items {
+		if item.ProductID <= 0 {
+			return errors.New("product_id must be positive")
+		}
+		if item.Quantity < 1 || item.Quantity > 99 {
+			return errors.New("quantity must be between 1 and 99")
+		}
+		if _, exists := seen[item.ProductID]; exists {
+			return errors.New("each product may appear only once in a purchase")
+		}
+		seen[item.ProductID] = struct{}{}
+	}
+	return nil
+}
+
 func ValidateSearchCriteria(criteria models.SearchCriteria) error {
 	if criteria.Intent != "search" && criteria.Intent != "compare" {
 		return errors.New("intent must be search or compare")

@@ -40,3 +40,45 @@ type SearchResponse struct {
 	Criteria SearchCriteria   `json:"criteria"`
 	Results  []MatchedProduct `json:"results"`
 }
+
+type CreatePurchaseItemRequest struct {
+	ProductID int64 `json:"product_id"`
+	Quantity  int   `json:"quantity"`
+}
+
+type CreatePurchaseRequest struct {
+	Items []CreatePurchaseItemRequest `json:"items"`
+}
+
+type OrderItem struct {
+	ProductID      int64  `json:"product_id"`
+	ShopID         int64  `json:"shop_id"`
+	ProductName    string `json:"product_name"`
+	UnitPriceCents int64  `json:"unit_price_cents"`
+	Quantity       int    `json:"quantity"`
+	SubtotalCents  int64  `json:"subtotal_cents"`
+}
+
+type Order struct {
+	ID         int64       `json:"id"`
+	Status     string      `json:"status"`
+	Currency   string      `json:"currency"`
+	TotalCents int64       `json:"total_cents"`
+	Items      []OrderItem `json:"items"`
+	CreatedAt  string      `json:"created_at"`
+}
+
+type Payment struct {
+	ID               int64  `json:"id"`
+	OrderID          int64  `json:"order_id"`
+	AgentID          string `json:"agent_id"`
+	PaymentReference string `json:"payment_reference"`
+	AmountCents      int64  `json:"amount_cents"`
+	Currency         string `json:"currency"`
+	Status           string `json:"status"`
+}
+
+type PurchaseResponse struct {
+	Order   Order   `json:"order"`
+	Payment Payment `json:"payment"`
+}

@@ -1,6 +1,7 @@
 package ecommerceclient
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -49,11 +50,43 @@ func (c *Client) SearchProducts(ctx context.Context, query string, shopID *int64
 	return products, nil
 }
 
+func (c *Client) CreateOrder(ctx context.Context, req models.CreatePurchaseRequest) (models.Order, error) {
+	var order models.Order
+	if err := c.postJSON(ctx, "/api/v1/orders", req, &order); err != nil {
+		return models.Order{}, err
+	}
+	return order, nil
+}
+
 func (c *Client) getJSON(ctx context.Context, path string, target any) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
 	if err != nil {
 		return fmt.Errorf("create ecommerce request: %w", err)
 	}
+	response, err := c.http.Do(request)
+	if err != nil {
+		return fmt.Errorf("call ecommerce API: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		return fmt.Errorf("ecommerce API returned HTTP %d", response.StatusCode)
+	}
+	if err := json.NewDecoder(response.Body).Decode(target); err != nil {
+		return fmt.Errorf("decode ecommerce response: %w", err)
+	}
+	return nil
+}
+
+func (c *Client) postJSON(ctx context.Context, path string, body, target any) error {
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		return fmt.Errorf("encode ecommerce request: %w", err)
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(encoded))
+	if err != nil {
+		return fmt.Errorf("create ecommerce request: %w", err)
+	}
+	request.Header.Set("Content-Type", "application/json")
 	response, err := c.http.Do(request)
 	if err != nil {
 		return fmt.Errorf("call ecommerce API: %w", err)
