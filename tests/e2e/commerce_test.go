@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const defaultAgentID = "11111111-1111-4111-8111-111111111111"
+const defaultE2EAgentID = "22222222-2222-4222-8222-222222222222"
 
 type api struct {
 	client *http.Client
@@ -154,12 +154,12 @@ func TestCommerceJourney(t *testing.T) {
 
 	ecommerce := newAPI(env("E2E_ECOMMERCE_URL", "http://localhost:8080"))
 	provider := newAPI(env("E2E_PAYMENT_PROVIDER_URL", "http://localhost:8081"))
-	agent := newAPI(env("E2E_AGENT_URL", "http://localhost:8082"))
+	agent := newAPI(env("E2E_AGENT_URL", "http://localhost:8083"))
 	ecommerceAdmin := configuredValue("E2E_ECOMMERCE_ADMIN_KEY", "ECOMMERCE_ADMIN_KEY", "local-ecommerce-admin-key")
 	ecommerceAgentKey := configuredValue("E2E_ECOMMERCE_AGENT_SERVICE_KEY", "ECOMMERCE_AGENT_SERVICE_KEY", "local-agent-commerce-key")
 	providerAdmin := configuredValue("E2E_PAYMENT_ADMIN_KEY", "PAYMENT_ADMIN_KEY", "local-payment-admin-key")
-	agentAPIKey := configuredValue("E2E_AGENT_API_KEY", "AGENT_API_KEY", "local-agent-api-key")
-	agentID := configuredValue("E2E_AGENT_ID", "AGENT_ID", defaultAgentID)
+	agentAPIKey := configuredValue("E2E_AGENT_API_KEY", "E2E_AGENT_API_KEY", "local-agent-e2e-api-key")
+	agentID := configuredValue("E2E_AGENT_ID", "E2E_AGENT_ID", defaultE2EAgentID)
 	if !isUUID(agentID) {
 		t.Fatalf("E2E_AGENT_ID must be a UUID: %q", agentID)
 	}

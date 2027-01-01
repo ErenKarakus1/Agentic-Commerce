@@ -101,6 +101,36 @@ services:
       timeout: 3s
       retries: 20
 
+  agent-e2e:
+    profiles: ["e2e"]
+    build: ./apps/agent
+    environment:
+      HTTP_ADDR: :8082
+      DATABASE_URL: postgres://${POSTGRES_USER:-agentic}:${POSTGRES_PASSWORD:-local-dev-postgres}@postgres:5432/agent?sslmode=disable
+      AGENT_ID: ${E2E_AGENT_ID:-22222222-2222-4222-8222-222222222222}
+      AGENT_API_KEY: ${E2E_AGENT_API_KEY:-local-agent-e2e-api-key}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.1-terra}
+      ECOMMERCE_BASE_URL: http://ecommerce:8080
+      ECOMMERCE_AGENT_SERVICE_KEY: ${ECOMMERCE_AGENT_SERVICE_KEY:-local-agent-commerce-key}
+      PAYMENT_PROVIDER_URL: http://payment-provider:8081
+      PAYMENT_PROVIDER_INTERNAL_KEY: ${PAYMENT_PROVIDER_INTERNAL_KEY:-local-provider-internal-key}
+      PAYMENT_AGENT_TOKEN: ${PAYMENT_AGENT_TOKEN:-}
+    ports:
+      - "8083:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ecommerce:
+        condition: service_healthy
+      payment-provider:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   ecommerce-frontend:
     build: ./apps/ecommerce/frontend
     environment:
