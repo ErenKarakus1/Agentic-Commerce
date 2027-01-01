@@ -195,11 +195,14 @@ For the cross-service E2E journey, start the Compose stack with its separate tes
 ```sh
 docker compose --profile e2e up -d --build
 go -C tools/test-runner run . -e2e
+go -C tools/test-runner run . -e2e-cleanup
 ```
 
 The E2E journey creates a uniquely named shop and product in the configured local databases. It exercises purchase and history ordering; insufficient stock; per-payment, total-budget, currency, and concurrent-spend limits; scheduled-payment limits and ordering; schedule cancellation and repeated cancellation; inventory and token-budget release; and purchase/schedule attempts after token revocation.
 
 The E2E journey uses a dedicated Agent service at `http://localhost:8083`, with Agent ID `22222222-2222-4222-8222-222222222222` and API key `local-agent-e2e-api-key` by default. Its purchases and schedules are saved under that test Agent ID, so they do not appear in the main Agent workspace history. Set `E2E_AGENT_ID` and `E2E_AGENT_API_KEY` in the environment or repository `.env` to customize the test identity; these values must match the `agent-e2e` Compose service configuration. The test still reads `ECOMMERCE_ADMIN_KEY`, `ECOMMERCE_AGENT_SERVICE_KEY`, and `PAYMENT_ADMIN_KEY` from `.env`. Use `E2E_ECOMMERCE_URL`, `E2E_PAYMENT_PROVIDER_URL`, and `E2E_AGENT_URL` to override local API addresses.
+
+After the E2E journey, `go -C tools/test-runner run . -e2e-cleanup` stops and removes only the `agent-e2e` container. It leaves the main Agent, other services, and database contents running; E2E purchase history remains isolated under the test Agent ID.
 
 ## Security
 

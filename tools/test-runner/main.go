@@ -11,12 +11,24 @@ import (
 
 func main() {
 	e2e := flag.Bool("e2e", false, "run the end-to-end journey against the running Docker Compose stack")
+	e2eCleanup := flag.Bool("e2e-cleanup", false, "stop and remove the E2E-only Agent container")
 	flag.Parse()
 
 	root, err := findRepositoryRoot()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+	if *e2eCleanup {
+		command := exec.Command("docker", "compose", "--profile", "e2e", "rm", "--stop", "--force", "agent-e2e")
+		command.Dir = root
+		command.Stdout = os.Stdout
+		command.Stderr = os.Stderr
+		if err := command.Run(); err != nil {
+			fmt.Fprintf(os.Stderr, "could not remove E2E Agent container: %v\n", err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	modules := []string{
