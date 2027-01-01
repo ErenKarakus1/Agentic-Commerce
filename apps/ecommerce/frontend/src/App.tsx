@@ -3,8 +3,9 @@ import { type FormEvent, useEffect, useMemo, useState } from 'react'
 type Shop = { id: string; name: string; description: string }
 type Product = { id: string; shop_id: string; name: string; description: string; price_cents: number; currency: string; stock: number; active: boolean }
 type SearchResult = { criteria: { max_total_cents: number | null; max_price_cents: number | null; min_price_cents: number | null; currency: string | null }; results: { product: Product; shop_name: string; matched_term: string }[] }
-type Payment = { id: string; order_id: string; agent_id: string; amount_cents: number; currency: string; status: string; scheduled_at?: string; created_at: string }
+type Payment = { id: string; order_id: string; agent_id: string; payment_reference?: string; amount_cents: number; currency: string; status: string; scheduled_at?: string; created_at: string }
 type Order = { id: string; status: string; total_cents: number; currency: string; created_at: string; paid_at?: string; payment_reference?: string; items: { product_id: string; product_name: string; quantity: number; unit_price_cents: number; subtotal_cents: number }[] }
+type HistoryEntry = { order_id: string; payment_reference: string; total_cents: number; currency: string; items: Order['items']; purchased_at: string }
 type Token = { id: string; agent_id: string; currency: string; max_total_cents: number; max_payment_cents: number; spent_cents: number; issued_at: string; expires_at: string; revoked_at?: string; status: string }
 type IssuedToken = { token: string; id: string; agent_id: string; currency: string; max_total_cents: number; max_payment_cents: number; expires_at: string }
 type BagLine = { product: Product; quantity: number }
@@ -66,6 +67,7 @@ function App() {
   const [purchase, setPurchase] = useState<{ order: Order; payment: Payment } | null>(null)
   const [scheduleDate, setScheduleDate] = useState('')
   const [scheduledPayments, setScheduledPayments] = useState<Payment[]>([])
+  const [purchaseHistory, setPurchaseHistory] = useState<HistoryEntry[]>([])
   const [tokens, setTokens] = useState<Token[]>([])
   const [newToken, setNewToken] = useState<IssuedToken | null>(null)
   const [tokenForm, setTokenForm] = useState({ agent_id: '', currency: 'USD', total: '250', perPayment: '100', ttl: '1800' })
@@ -169,11 +171,16 @@ function App() {
         ...(scheduled ? { scheduled_at: new Date(scheduleDate).toISOString() } : {}),
       }
       const path = scheduled ? `${agent}/scheduled-purchases` : `${agent}/purchases`
-      const result = await request<{ order: Order; payment: Payment }>(path, {
+      const result = await request<{ order: Order; payment: Payment; history_saved?: boolean }>(path, {
         ...jsonBody(body), headers: { 'Content-Type': 'application/json', 'X-Agent-API-Key': agentKey },
       })
       setPurchase(result)
-      if (!scheduled) setBag({})
+      if (!scheduled) {
+        setBag({})
+        if (result.history_saved && result.payment.payment_reference) {
+          setPurchaseHistory((current) => [{ order_id: result.order.id, payment_reference: result.payment.payment_reference!, total_cents: result.order.total_cents, currency: result.order.currency, items: result.order.items, purchased_at: new Date().toISOString() }, ...current].slice(0, 100))
+        }
+      }
       tell(scheduled ? 'Payment scheduled. You can follow its status below.' : 'Purchase completed.')
       if (scheduled) await loadScheduledPayments()
     } catch (error) { tell(error instanceof Error ? error.message : 'Purchase could not be completed') }
@@ -187,6 +194,16 @@ function App() {
       const result = await request<Payment[]>(`${agent}/scheduled-purchases`, { headers: { 'X-Agent-API-Key': agentKey } })
       setScheduledPayments(result)
     } catch (error) { tell(error instanceof Error ? error.message : 'Scheduled payments could not load') }
+    finally { setBusyAction('') }
+  }
+
+  async function loadPurchaseHistory() {
+    if (!agentKey.trim()) { tell('Enter the Agent API key to view purchase history.'); return }
+    setBusyAction('history')
+    try {
+      const result = await request<HistoryEntry[]>(`${agent}/purchase-history`, { headers: { 'X-Agent-API-Key': agentKey } })
+      setPurchaseHistory(result)
+    } catch (error) { tell(error instanceof Error ? error.message : 'Purchase history could not load') }
     finally { setBusyAction('') }
   }
 
@@ -321,9 +338,11 @@ function App() {
               <button className="button button-dark full-button" disabled={!bagItems.length || busyAction === 'purchase'} onClick={() => void submitPurchase(false)}>{busyAction === 'purchase' ? 'Working on it...' : <>Purchase shortlist <span>↗</span></>}</button>
               <div className="schedule-box"><div className="schedule-title"><span>◷</span><b>Plan it for later</b></div><input type="datetime-local" value={scheduleDate} onChange={(event) => setScheduleDate(event.target.value)} /><button className="button button-outline full-button" disabled={!bagItems.length || busyAction === 'schedule'} onClick={() => void submitPurchase(true)}>{busyAction === 'schedule' ? 'Scheduling...' : 'Schedule payment'}</button></div>
               <button className="scheduled-link" onClick={() => void loadScheduledPayments()}>{busyAction === 'schedules' ? 'Loading schedules...' : 'See scheduled payments'} <span>↗</span></button>
+              <button className="scheduled-link history-link" onClick={() => void loadPurchaseHistory()}>{busyAction === 'history' ? 'Loading history...' : 'Remembered purchases'} <span>↗</span></button>
             </aside>
           </div>
           {scheduledPayments.length > 0 && <section className="schedule-list"><div className="catalog-heading"><div><div className="section-kicker">YOUR PAYMENT CALENDAR</div><h2>Coming up, or already done.</h2></div></div><div className="schedule-table">{scheduledPayments.map((payment) => <div className="schedule-row" key={payment.id}><div><b>{money(payment.amount_cents, payment.currency)}</b><small>Order {payment.order_id.slice(0, 8)}…</small></div><span>{dateLabel(payment.scheduled_at)}</span><StatusPill status={payment.status} /><code>{payment.id.slice(0, 8)}…</code></div>)}</div></section>}
+          {purchaseHistory.length > 0 && <section className="schedule-list history-list"><div className="catalog-heading"><div><div className="section-kicker">WHAT YOU’VE PICKED BEFORE</div><h2>Your purchase memory.</h2></div><button className="text-button" onClick={() => void loadPurchaseHistory()}>↻ Refresh</button></div><div className="schedule-table">{purchaseHistory.map((entry) => <div className="history-row" key={entry.order_id}><div className="history-order"><b>{money(entry.total_cents, entry.currency)}</b><small>{dateLabel(entry.purchased_at)}</small></div><div className="history-items">{entry.items.map((item) => `${item.quantity} × ${item.product_name}`).join(' · ')}</div><code>{entry.order_id.slice(0, 8)}…</code></div>)}</div><p className="history-note">When you ask for something “like last time” or “your usual,” the Agent can use these product names to understand what you mean.</p></section>}
         </section>}
 
         {page === 'manage' && <ManagePage shops={shops} products={products} adminKey={ecommerceAdminKey} onAdminKeyChange={saveEcommerceAdminKey} onRefresh={() => loadCatalog('', true)} tell={tell} />}

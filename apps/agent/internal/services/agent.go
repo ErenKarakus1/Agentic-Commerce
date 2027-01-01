@@ -105,7 +105,7 @@ func (s *AgentService) applyNaturalLanguageConstraints(ctx context.Context, req 
 	if strings.TrimSpace(req.NaturalLanguage) == "" {
 		return req, nil
 	}
-	criteria, err := s.parser.ParseProductRequest(ctx, strings.TrimSpace(req.NaturalLanguage))
+	criteria, err := s.parser.ParseProductRequest(ctx, strings.TrimSpace(req.NaturalLanguage), nil)
 	if errors.Is(err, llm.ErrNotConfigured) {
 		return models.CreatePurchaseRequest{}, ErrSearchNotConfigured
 	}
@@ -171,7 +171,15 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 	if err := validations.ValidateSearchRequest(req); err != nil {
 		return models.SearchResponse{}, err
 	}
-	criteria, err := s.parser.ParseProductRequest(ctx, strings.TrimSpace(req.Request))
+	var history []models.PurchaseHistoryEntry
+	var err error
+	if refersToPurchaseHistory(req.Request) && s.agentID != uuid.Nil {
+		history, err = s.history.List(ctx, s.agentID, 10)
+		if err != nil {
+			return models.SearchResponse{}, err
+		}
+	}
+	criteria, err := s.parser.ParseProductRequest(ctx, strings.TrimSpace(req.Request), history)
 	if errors.Is(err, llm.ErrNotConfigured) {
 		return models.SearchResponse{}, ErrSearchNotConfigured
 	}
@@ -271,4 +279,14 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 		results = results[:100]
 	}
 	return models.SearchResponse{Criteria: criteria, Results: results}, nil
+}
+
+func refersToPurchaseHistory(request string) bool {
+	request = strings.ToLower(request)
+	for _, phrase := range []string{"usual", "last time", "previous", "before", "bought", "purchased", "my last", "same as"} {
+		if strings.Contains(request, phrase) {
+			return true
+		}
+	}
+	return false
 }
