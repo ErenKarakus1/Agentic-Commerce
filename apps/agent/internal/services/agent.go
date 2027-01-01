@@ -543,7 +543,20 @@ func matchingPurchaseHistory(history []models.PurchaseHistoryEntry, terms []stri
 
 func productSearchVariants(term string) []string {
 	term = strings.TrimSpace(term)
-	variants := []string{term}
+	variants := make([]string, 0, 8)
+	addVariant := func(value string) {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return
+		}
+		for _, existing := range variants {
+			if strings.EqualFold(existing, value) {
+				return
+			}
+		}
+		variants = append(variants, value)
+	}
+	addVariant(term)
 	words := strings.Fields(term)
 	if len(words) == 0 {
 		return variants
@@ -559,9 +572,30 @@ func productSearchVariants(term string) []string {
 	if singular != last {
 		normalized := append([]string(nil), words...)
 		normalized[len(normalized)-1] = singular
-		variants = append(variants, strings.Join(normalized, " "))
+		addVariant(strings.Join(normalized, " "))
 		if len(words) > 1 {
-			variants = append(variants, singular)
+			addVariant(singular)
+		}
+	}
+	for _, base := range append([]string(nil), variants...) {
+		normalized := strings.ToLower(strings.ReplaceAll(base, "-", " "))
+		addVariant(normalized)
+		baseWords := strings.Fields(normalized)
+		for i, word := range baseWords {
+			switch word {
+			case "pan", "pans":
+				for _, synonym := range []string{"skillet", "frying pan"} {
+					wordsWithSynonym := append([]string(nil), baseWords[:i]...)
+					wordsWithSynonym = append(wordsWithSynonym, strings.Fields(synonym)...)
+					wordsWithSynonym = append(wordsWithSynonym, baseWords[i+1:]...)
+					addVariant(strings.Join(wordsWithSynonym, " "))
+				}
+			case "skillet", "skillets":
+				wordsWithSynonym := append([]string(nil), baseWords[:i]...)
+				wordsWithSynonym = append(wordsWithSynonym, "pan")
+				wordsWithSynonym = append(wordsWithSynonym, baseWords[i+1:]...)
+				addVariant(strings.Join(wordsWithSynonym, " "))
+			}
 		}
 	}
 	return variants

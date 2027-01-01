@@ -1,6 +1,7 @@
 package services
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -26,6 +27,28 @@ func TestMatchingPurchaseHistoryFiltersAndLimitsNewestMatches(t *testing.T) {
 	}
 	if got[0].Currency != "USD" || got[0].Items[0].SubtotalCents != 3900 {
 		t.Fatalf("purchase details were not preserved: %#v", got[0])
+	}
+}
+
+func TestProductSearchVariantsIncludeCookwareSynonyms(t *testing.T) {
+	tests := []struct {
+		query string
+		want  string
+	}{
+		{query: "cast iron pan", want: "cast iron skillet"},
+		{query: "stainless-steel pan", want: "stainless steel frying pan"},
+		{query: "pans", want: "skillet"},
+		{query: "cast iron skillet", want: "cast iron pan"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			for _, variant := range productSearchVariants(tt.query) {
+				if strings.EqualFold(variant, tt.want) {
+					return
+				}
+			}
+			t.Fatalf("variants for %q do not include %q: %#v", tt.query, tt.want, productSearchVariants(tt.query))
+		})
 	}
 }
 
