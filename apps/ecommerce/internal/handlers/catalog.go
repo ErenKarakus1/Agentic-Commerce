@@ -27,7 +27,7 @@ func RegisterCatalogRoutes(router *gin.Engine, service *services.CatalogService,
 	api.PUT("/products/:id", updateProductHandler(service, ecommerceAdminKey))
 	api.DELETE("/products/:id", archiveProductHandler(service, ecommerceAdminKey))
 	api.POST("/orders", createOrderHandler(service, agentServiceKey))
-	api.GET("/orders/:id", getOrderHandler(service))
+	api.GET("/orders/:id", getOrderHandler(service, agentServiceKey))
 	api.GET("/internal/orders/:id/payment-details", getOrderPaymentDetailsHandler(service, paymentServiceKey))
 	api.POST("/internal/orders/:id/payment-confirmation", confirmOrderPaymentHandler(service, paymentServiceKey))
 	api.POST("/internal/orders/:id/payment-cancellation", cancelOrderPaymentHandler(service, paymentServiceKey))
@@ -78,8 +78,11 @@ func failOrderPaymentHandler(service *services.CatalogService, agentServiceKey s
 	}
 }
 
-func getOrderHandler(service *services.CatalogService) gin.HandlerFunc {
+func getOrderHandler(service *services.CatalogService, agentServiceKey string) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
+		if !requireServiceKey(ctx, "X-Ecommerce-Agent-Service-Key", agentServiceKey, "Agent order lookup is not configured") {
+			return
+		}
 		orderID, err := uuid.Parse(ctx.Param("id"))
 		if err != nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid order id"})

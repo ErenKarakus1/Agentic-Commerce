@@ -92,7 +92,9 @@ func (c *Client) GetProduct(ctx context.Context, productID uuid.UUID) (models.Pr
 
 func (c *Client) GetOrder(ctx context.Context, orderID uuid.UUID) (models.Order, error) {
 	var order models.Order
-	if err := c.getJSON(ctx, "/api/v1/orders/"+orderID.String(), &order); err != nil {
+	if err := c.getJSONWithHeaders(ctx, "/api/v1/orders/"+orderID.String(), &order, map[string]string{
+		"X-Ecommerce-Agent-Service-Key": c.serviceKey,
+	}); err != nil {
 		return models.Order{}, err
 	}
 	return order, nil
@@ -124,9 +126,16 @@ func (c *Client) FailOrderPayment(ctx context.Context, orderID uuid.UUID) error 
 }
 
 func (c *Client) getJSON(ctx context.Context, path string, target any) error {
+	return c.getJSONWithHeaders(ctx, path, target, nil)
+}
+
+func (c *Client) getJSONWithHeaders(ctx context.Context, path string, target any, headers map[string]string) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
 	if err != nil {
 		return fmt.Errorf("create ecommerce request: %w", err)
+	}
+	for key, value := range headers {
+		request.Header.Set(key, value)
 	}
 	response, err := c.http.Do(request)
 	if err != nil {

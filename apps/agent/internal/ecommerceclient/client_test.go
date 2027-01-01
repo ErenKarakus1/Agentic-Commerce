@@ -56,6 +56,29 @@ func TestClientCreateOrderUsesAgentServiceKey(t *testing.T) {
 	}
 }
 
+func TestClientGetOrderUsesAgentServiceKey(t *testing.T) {
+	var gotKey string
+	var gotPath string
+	orderID := uuid.New()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotKey, gotPath = r.Header.Get("X-Ecommerce-Agent-Service-Key"), r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"id":%q,"status":"pending_payment","currency":"USD","total_cents":250,"items":[]}`, orderID.String())
+	}))
+	defer server.Close()
+
+	order, err := New(server.URL, "agent-secret").GetOrder(context.Background(), orderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotKey != "agent-secret" || gotPath != "/api/v1/orders/"+orderID.String() {
+		t.Fatalf("request key/path = %q %q", gotKey, gotPath)
+	}
+	if order.ID != orderID {
+		t.Fatalf("order id = %s, want %s", order.ID, orderID)
+	}
+}
+
 func TestSearchProductsEncodesQueryAndShop(t *testing.T) {
 	shopID := uuid.New()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -18,6 +18,7 @@ func TestProtectedCatalogRoutesRejectMissingKeys(t *testing.T) {
 		{"update product", http.MethodPut, "/api/v1/products/11111111-1111-4111-8111-111111111111", "X-Ecommerce-Admin-Key"},
 		{"archive product", http.MethodDelete, "/api/v1/products/11111111-1111-4111-8111-111111111111", "X-Ecommerce-Admin-Key"},
 		{"create order", http.MethodPost, "/api/v1/orders", "X-Ecommerce-Agent-Service-Key"},
+		{"get order", http.MethodGet, "/api/v1/orders/11111111-1111-4111-8111-111111111111", "X-Ecommerce-Agent-Service-Key"},
 		{"confirm payment", http.MethodPost, "/api/v1/internal/orders/11111111-1111-4111-8111-111111111111/payment-confirmation", "X-Payment-Service-Key"},
 		{"cancel payment", http.MethodPost, "/api/v1/internal/orders/11111111-1111-4111-8111-111111111111/payment-cancellation", "X-Payment-Service-Key"},
 		{"fail payment", http.MethodPost, "/api/v1/internal/orders/11111111-1111-4111-8111-111111111111/payment-failure", "X-Ecommerce-Agent-Service-Key"},
