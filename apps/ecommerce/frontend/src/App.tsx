@@ -4,7 +4,7 @@ type Shop = { id: string; name: string; description: string }
 type Product = { id: string; shop_id: string; name: string; description: string; price_cents: number; currency: string; stock: number; active: boolean }
 type SearchResult = { criteria: { max_total_cents: number | null; max_price_cents: number | null; min_price_cents: number | null; currency: string | null }; results: { product: Product; shop_name: string; matched_term: string }[] }
 type Payment = { id: string; order_id: string; agent_id: string; amount_cents: number; currency: string; status: string; scheduled_at?: string; created_at: string }
-type Order = { id: string; status: string; total_cents: number; currency: string; items: { product_id: string; product_name: string; quantity: number; unit_price_cents: number; subtotal_cents: number }[] }
+type Order = { id: string; status: string; total_cents: number; currency: string; created_at: string; paid_at?: string; payment_reference?: string; items: { product_id: string; product_name: string; quantity: number; unit_price_cents: number; subtotal_cents: number }[] }
 type Token = { id: string; agent_id: string; max_total_cents: number; max_payment_cents: number; spent_cents: number; issued_at: string; expires_at: string; revoked_at?: string; status: string }
 type IssuedToken = { token: string; id: string; agent_id: string; max_total_cents: number; max_payment_cents: number; expires_at: string }
 type BagLine = { product: Product; quantity: number }
@@ -59,6 +59,9 @@ function App() {
   const [adminKey, setAdminKey] = useState(() => sessionStorage.getItem('payment-admin-key') ?? '')
   const [busyAction, setBusyAction] = useState('')
   const [notice, setNotice] = useState('')
+  const [orderLookupID, setOrderLookupID] = useState('')
+  const [lookedUpOrder, setLookedUpOrder] = useState<Order | null>(null)
+  const [orderLookupBusy, setOrderLookupBusy] = useState(false)
   const [purchase, setPurchase] = useState<{ order: Order; payment: Payment } | null>(null)
   const [scheduleDate, setScheduleDate] = useState('')
   const [scheduledPayments, setScheduledPayments] = useState<Payment[]>([])
@@ -181,6 +184,18 @@ function App() {
     finally { setBusyAction('') }
   }
 
+  async function lookupOrder(event: FormEvent) {
+    event.preventDefault()
+    if (!orderLookupID.trim()) return
+    setOrderLookupBusy(true)
+    setLookedUpOrder(null)
+    try {
+      const order = await request<Order>(`${commerce}/orders/${encodeURIComponent(orderLookupID.trim())}`)
+      setLookedUpOrder(order)
+    } catch (error) { tell(error instanceof Error ? error.message : 'Order could not be found') }
+    finally { setOrderLookupBusy(false) }
+  }
+
   async function loadTokens() {
     if (!adminKey.trim()) { tell('Enter the Payment Provider admin key first.'); return }
     setBusyAction('tokens')
@@ -279,6 +294,8 @@ function App() {
             {catalogBusy ? <div className="loading-panel"><span className="spinner" />Gathering the good stuff...</div> : visibleProducts.length ? <div className="product-grid">{visibleProducts.map((product, index) => <ProductCard key={product.id} product={product} shopName={shops.find((shop) => shop.id === product.shop_id)?.name ?? 'Independent shop'} index={index} onAdd={addToBag} />)}</div> : <div className="empty-panel"><span>✳</span><h3>Nothing here just yet.</h3><p>Try another shop or search for something else.</p></div>}
           </section>
 
+          <section className="order-lookup"><div className="lookup-copy"><div className="section-kicker">ALREADY FOUND SOMETHING?</div><h2>See how it’s going.</h2><p>Paste your order UUID to check its latest payment status and item details.</p></div><form onSubmit={lookupOrder}><label htmlFor="order-uuid">ORDER UUID</label><div className="lookup-input"><input id="order-uuid" value={orderLookupID} onChange={(event) => setOrderLookupID(event.target.value)} placeholder="Paste your order ID" /><button className="button button-dark" disabled={orderLookupBusy || !orderLookupID.trim()}>{orderLookupBusy ? 'Looking...' : <>Find order <span>↗</span></>}</button></div></form>{lookedUpOrder && <div className="looked-up-order"><div className="lookup-order-top"><div><div className="section-kicker">ORDER {lookedUpOrder.id}</div><span className="lookup-date">Created {dateLabel(lookedUpOrder.created_at)}</span></div><StatusPill status={lookedUpOrder.status} /></div><div className="lookup-order-items">{lookedUpOrder.items.map((item) => <div key={item.product_id}><span>{item.quantity} × {item.product_name}</span><b>{money(item.subtotal_cents, lookedUpOrder.currency)}</b></div>)}</div><div className="lookup-order-total"><span>Total</span><b>{money(lookedUpOrder.total_cents, lookedUpOrder.currency)}</b></div>{lookedUpOrder.paid_at && <small className="paid-note">Paid {dateLabel(lookedUpOrder.paid_at)}</small>}</div>}</section>
+
           <section className="agent-invite"><div className="invite-mark">✳</div><div><div className="section-kicker">A SHOPPING PARTNER WITH GOOD TASTE</div><h2>Tell your agent what you have in mind.</h2><p>It’ll search across shops, keep your budget in mind, and take care of the details when you’re ready.</p></div><button className="button button-light" onClick={() => setPage('agent')}>Meet your agent <span>↗</span></button></section>
         </>}
 
@@ -290,7 +307,7 @@ function App() {
               {searchResponse && <div className="agent-results"><div className="results-heading"><div><div className="section-kicker">A FEW GOOD MATCHES</div><h2>Here’s what turned up.</h2></div><span className="result-count">{searchResponse.results.length} finds</span></div><div className="criteria-row">{searchResponse.criteria.max_total_cents != null && <span>Budget up to {money(searchResponse.criteria.max_total_cents, searchResponse.criteria.currency ?? 'USD')}</span>}{searchResponse.criteria.max_price_cents != null && <span>Per item under {money(searchResponse.criteria.max_price_cents, searchResponse.criteria.currency ?? 'USD')}</span>}{searchResponse.criteria.currency && <span>{searchResponse.criteria.currency}</span>}</div>
                 <div className="agent-product-list">{searchResponse.results.map((result, index) => <div className="agent-product" key={result.product.id}><div className={`result-art art-tone-${index % 4}`}><span>{result.product.name.slice(0, 1)}</span><i /></div><div className="result-copy"><div className="result-shop">{result.shop_name} <span>·</span> {result.matched_term}</div><h3>{result.product.name}</h3><p>{result.product.description || 'A thoughtful find from an independent shop.'}</p><strong>{money(result.product.price_cents, result.product.currency)} · {result.product.stock > 0 ? `${result.product.stock} in stock` : 'out of stock'}</strong></div><button disabled={!chosenIds.has(result.product.id) && result.product.stock < 1} className={chosenIds.has(result.product.id) ? 'select-product selected' : 'select-product'} onClick={() => chosenIds.has(result.product.id) ? changeQuantity(result.product.id, 0) : addToBag(result.product)}>{chosenIds.has(result.product.id) ? '✓ Added' : '+ Add'}</button></div>)}</div>
               </div>}
-              {purchase && <div className="purchase-receipt"><div className="receipt-check">✓</div><div><div className="section-kicker">{purchase.payment.status === 'scheduled' ? 'PAYMENT SCHEDULED' : 'ORDER COMPLETE'}</div><h2>{purchase.payment.status === 'scheduled' ? 'It’s on the calendar.' : 'A good choice.'}</h2><p>Order <code>{purchase.order.id}</code> · {money(purchase.order.total_cents, purchase.order.currency)}</p>{purchase.payment.scheduled_at && <p>Payment planned for {dateLabel(purchase.payment.scheduled_at)}</p>}</div></div>}
+              {purchase && <div className="purchase-receipt"><div className="receipt-check">✓</div><div><div className="section-kicker">{purchase.payment.status === 'scheduled' ? 'PAYMENT SCHEDULED' : 'ORDER COMPLETE'}</div><h2>{purchase.payment.status === 'scheduled' ? 'It’s on the calendar.' : 'A good choice.'}</h2><p>Order <code>{purchase.order.id}</code> · {money(purchase.order.total_cents, purchase.order.currency)} <button className="copy-id-button" onClick={() => { void navigator.clipboard.writeText(purchase.order.id); tell('Order UUID copied.') }}>Copy ID</button></p>{purchase.payment.scheduled_at && <p>Payment planned for {dateLabel(purchase.payment.scheduled_at)}</p>}</div></div>}
             </div>
             <aside className="agent-sidebar"><div className="side-title"><div><span className="section-kicker">YOUR SHORTLIST</span><h2>Agent brief <span>{bagCount}</span></h2></div><button className="text-button" onClick={() => setBag({})} disabled={!bagCount}>Clear</button></div>
               {bagItems.length ? <><div className="bag-lines">{bagItems.map((line) => <div className="bag-line" key={line.product.id}><div className="bag-thumb">{line.product.name.slice(0, 1)}</div><div className="bag-line-copy"><b>{line.product.name}</b><small>{money(line.product.price_cents, line.product.currency)} each</small><div className="quantity-control"><button onClick={() => changeQuantity(line.product.id, line.quantity - 1)} aria-label="Decrease quantity">−</button><span>{line.quantity}</span><button onClick={() => changeQuantity(line.product.id, line.quantity + 1)} aria-label="Increase quantity">+</button></div></div><strong>{money(line.product.price_cents * line.quantity, line.product.currency)}</strong></div>)}</div><div className="bag-total"><span>Current total</span><b>{money(bagTotal, bagCurrency)}</b></div></> : <div className="bag-empty"><span>◌</span><p>Your shortlist is waiting.<br />Add a find from Discover or Agent search.</p></div>}
