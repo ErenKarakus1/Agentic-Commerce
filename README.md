@@ -18,6 +18,7 @@
 ## Table of contents
 
 - [Overview](#overview)
+- [Quickstart](#quickstart)
 - [Features](#features)
 - [Architecture](#architecture)
 - [Technology](#technology)
@@ -33,7 +34,9 @@
 
 ## Overview
 
-Agentic Commerce is a small commerce system made of three applications:
+Agentic Commerce lets an AI shopping agent compare products across shops and make purchases or schedules. The agent can spend money only through a short-lived payment token with explicit per-payment and total-spend caps; an administrator can revoke the token at any time. The Payment Provider enforces those limits on every payment.
+
+The platform is made of three applications:
 
 | Application | Responsibility |
 | --- | --- |
@@ -41,7 +44,23 @@ Agentic Commerce is a small commerce system made of three applications:
 | **Payment Provider** | Short-lived agent payment tokens, spending limits, token revocation, and scheduled payment execution |
 | **Agent** | Natural-language product search and comparison, checkout, schedules, and purchase memory |
 
-The Agent can search products across shops, compare similar listings, and purchase or schedule an order when the user asks. The Payment Provider checks each payment against the token’s currency, per-payment limit, total limit, expiry, and revocation state.
+The Agent searches and compares products, then purchases or schedules orders when asked. The Provider checks each payment against the token’s currency, per-payment limit, total limit, expiry, and revocation state.
+
+## Quickstart
+
+For natural-language Agent requests, create `.env` from `.env.example` and set `OPENAI_API_KEY`. The other local defaults are ready to use.
+
+Start the apps and databases from the repository root:
+
+```sh
+docker compose up -d --build
+```
+
+1. **Create a shop and product.** Open the [Ecommerce app](http://localhost:5173), choose **Manage**, and enter `local-ecommerce-admin-key`. Create a shop, then add a product to it. For example, add an `Everyday Chef Pan` for `39.00 USD` with some stock.
+2. **Give the Agent capped payment access.** Open the [Payment Provider console](http://localhost:5175), enter `local-payment-admin-key`, and issue a token for Agent UUID `11111111-1111-4111-8111-111111111111`. Choose USD, a `$100` total limit, a `$50` per-payment limit, and a one-hour lifetime. Copy the bearer token when it appears; it is shown once.
+3. **Connect the Agent and buy.** Open the [Agent workspace](http://localhost:5174), enter `local-agent-api-key`, and paste the token under **Agent access**. Ask it: `Buy one Everyday Chef Pan from <your shop name> for up to $50.` The Agent finds the product and purchases it within the token limits. Check the confirmation and purchase history; the product stock should decrease by one.
+
+The first token payment is limited to `$50`, and all payments using that token share the `$100` total budget. You can inspect or revoke the token in the Payment Provider console.
 
 ## Features
 
