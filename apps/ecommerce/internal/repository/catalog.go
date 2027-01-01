@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"errors"
+	"math"
+	"sort"
 	"strings"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/models"
@@ -11,6 +13,9 @@ import (
 )
 
 var ErrShopNotFound = errors.New("shop not found")
+var ErrProductNotFound = errors.New("product not found")
+var ErrInsufficientStock = errors.New("insufficient stock")
+var ErrMixedCurrency = errors.New("products in one order must use the same currency")
 
 type CatalogRepository struct{ pool *pgxpool.Pool }
 
@@ -80,4 +85,103 @@ RETURNING id, shop_id, name, description, price_cents, currency, stock, created_
 		return models.Product{}, ErrShopNotFound
 	}
 	return product, err
+}
+
+func (r *CatalogRepository) CreateOrder(ctx context.Context, req models.CreateOrderRequest) (models.Order, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return models.Order{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	productIDs := make([]int64, 0, len(req.Items))
+	for _, item := range req.Items {
+		productIDs = append(productIDs, item.ProductID)
+	}
+	lockIDs := append([]int64(nil), productIDs...)
+	sort.Slice(lockIDs, func(i, j int) bool { return lockIDs[i] < lockIDs[j] })
+
+	rows, err := tx.Query(ctx, `
+SELECT id, shop_id, name, price_cents, trim(currency), stock
+FROM products
+WHERE id = ANY($1::bigint[])
+ORDER BY id
+FOR UPDATE`, lockIDs)
+	if err != nil {
+		return models.Order{}, err
+	}
+	type lockedProduct struct {
+		id, shopID, priceCents int64
+		name, currency         string
+		stock                  int
+	}
+	locked := make(map[int64]lockedProduct, len(req.Items))
+	for rows.Next() {
+		var product lockedProduct
+		if err := rows.Scan(&product.id, &product.shopID, &product.name, &product.priceCents, &product.currency, &product.stock); err != nil {
+			rows.Close()
+			return models.Order{}, err
+		}
+		locked[product.id] = product
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return models.Order{}, err
+	}
+	rows.Close()
+	if len(locked) != len(req.Items) {
+		return models.Order{}, ErrProductNotFound
+	}
+
+	currency := ""
+	total := int64(0)
+	orderItems := make([]models.OrderItem, 0, len(req.Items))
+	for _, requested := range req.Items {
+		product := locked[requested.ProductID]
+		if product.stock < requested.Quantity {
+			return models.Order{}, ErrInsufficientStock
+		}
+		if currency == "" {
+			currency = product.currency
+		} else if currency != product.currency {
+			return models.Order{}, ErrMixedCurrency
+		}
+		quantity := int64(requested.Quantity)
+		if product.priceCents > (math.MaxInt64-total)/quantity {
+			return models.Order{}, errors.New("order total exceeds supported amount")
+		}
+		subtotal := product.priceCents * quantity
+		total += subtotal
+		orderItems = append(orderItems, models.OrderItem{
+			ProductID: requested.ProductID, ShopID: product.shopID, ProductName: product.name,
+			UnitPriceCents: product.priceCents, Quantity: requested.Quantity, SubtotalCents: subtotal,
+		})
+	}
+
+	var order models.Order
+	err = tx.QueryRow(ctx, `
+INSERT INTO orders(status, currency, total_cents)
+VALUES ('pending_payment', $1, $2)
+RETURNING id, status, trim(currency), total_cents, created_at`, currency, total).
+		Scan(&order.ID, &order.Status, &order.Currency, &order.TotalCents, &order.CreatedAt)
+	if err != nil {
+		return models.Order{}, err
+	}
+
+	for _, item := range orderItems {
+		if _, err := tx.Exec(ctx, `UPDATE products SET stock = stock - $1 WHERE id = $2`, item.Quantity, item.ProductID); err != nil {
+			return models.Order{}, err
+		}
+		if _, err := tx.Exec(ctx, `
+INSERT INTO order_items(order_id, product_id, shop_id, product_name, unit_price_cents, quantity)
+VALUES ($1, $2, $3, $4, $5, $6)`, order.ID, item.ProductID, item.ShopID, item.ProductName, item.UnitPriceCents, item.Quantity); err != nil {
+			return models.Order{}, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return models.Order{}, err
+	}
+
+	order.Items = orderItems
+	return order, nil
 }

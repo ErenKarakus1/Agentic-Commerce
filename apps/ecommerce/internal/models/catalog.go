@@ -33,3 +33,30 @@ type CreateProductRequest struct {
 	Currency    string `json:"currency"`
 	Stock       int    `json:"stock"`
 }
+
+type CreateOrderItemRequest struct {
+	ProductID int64 `json:"product_id"`
+	Quantity  int   `json:"quantity"`
+}
+
+type CreateOrderRequest struct {
+	Items []CreateOrderItemRequest `json:"items"`
+}
+
+type Order struct {
+	ID         int64       `json:"id"`
+	Status     string      `json:"status"`
+	Currency   string      `json:"currency"`
+	TotalCents int64       `json:"total_cents"`
+	Items      []OrderItem `json:"items"`
+	CreatedAt  time.Time   `json:"created_at"`
+}
+
+type OrderItem struct {
+	ProductID      int64  `json:"product_id"`
+	ShopID         int64  `json:"shop_id"`
+	ProductName    string `json:"product_name"`
+	UnitPriceCents int64  `json:"unit_price_cents"`
+	Quantity       int    `json:"quantity"`
+	SubtotalCents  int64  `json:"subtotal_cents"`
+}

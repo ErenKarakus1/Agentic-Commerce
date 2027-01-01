@@ -41,3 +41,10 @@ func (s *CatalogService) CreateProduct(ctx context.Context, req models.CreatePro
 	req.Currency = strings.ToUpper(strings.TrimSpace(req.Currency))
 	return s.repository.CreateProduct(ctx, req)
 }
+
+func (s *CatalogService) CreateOrder(ctx context.Context, req models.CreateOrderRequest) (models.Order, error) {
+	if err := validations.ValidateCreateOrderRequest(req); err != nil {
+		return models.Order{}, err
+	}
+	return s.repository.CreateOrder(ctx, req)
+}

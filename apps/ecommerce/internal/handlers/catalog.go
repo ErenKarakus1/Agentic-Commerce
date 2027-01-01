@@ -9,6 +9,7 @@ import (
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/models"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/repository"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/services"
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/validations"
 	"github.com/gin-gonic/gin"
 )
 
@@ -18,6 +19,7 @@ func RegisterCatalogRoutes(router *gin.Engine, service *services.CatalogService)
 	api.POST("/shops", createShopHandler(service))
 	api.GET("/products", listProductsHandler(service))
 	api.POST("/products", createProductHandler(service))
+	api.POST("/orders", createOrderHandler(service))
 }
 
 func listShopsHandler(service *services.CatalogService) gin.HandlerFunc {
@@ -84,6 +86,36 @@ func createProductHandler(service *services.CatalogService) gin.HandlerFunc {
 			return
 		}
 		ctx.JSON(http.StatusCreated, product)
+	}
+}
+
+func createOrderHandler(service *services.CatalogService) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		var req models.CreateOrderRequest
+		if err := ctx.ShouldBindJSON(&req); err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+			return
+		}
+		if err := validations.ValidateCreateOrderRequest(req); err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+
+		order, err := service.CreateOrder(ctx.Request.Context(), req)
+		if err != nil {
+			switch {
+			case errors.Is(err, repository.ErrProductNotFound):
+				ctx.JSON(http.StatusNotFound, gin.H{"error": "one or more products were not found"})
+			case errors.Is(err, repository.ErrInsufficientStock):
+				ctx.JSON(http.StatusConflict, gin.H{"error": "one or more products do not have enough stock"})
+			case errors.Is(err, repository.ErrMixedCurrency):
+				ctx.JSON(http.StatusBadRequest, gin.H{"error": "all products in an order must use the same currency"})
+			default:
+				internalError(ctx, err)
+			}
+			return
+		}
+		ctx.JSON(http.StatusCreated, order)
 	}
 }
 

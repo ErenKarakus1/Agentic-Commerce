@@ -48,6 +48,29 @@ func ValidateCreateProductRequest(req models.CreateProductRequest) error {
 	return nil
 }
 
+func ValidateCreateOrderRequest(req models.CreateOrderRequest) error {
+	if len(req.Items) == 0 {
+		return errors.New("order must contain at least one item")
+	}
+	if len(req.Items) > 50 {
+		return errors.New("order cannot contain more than 50 items")
+	}
+	seen := make(map[int64]struct{}, len(req.Items))
+	for _, item := range req.Items {
+		if item.ProductID <= 0 {
+			return errors.New("product_id must be a positive integer")
+		}
+		if item.Quantity < 1 || item.Quantity > 99 {
+			return errors.New("quantity must be between 1 and 99")
+		}
+		if _, exists := seen[item.ProductID]; exists {
+			return errors.New("each product may appear only once in an order")
+		}
+		seen[item.ProductID] = struct{}{}
+	}
+	return nil
+}
+
 func isASCIIAlpha(value string) bool {
 	for _, r := range value {
 		if r > unicode.MaxASCII || !unicode.IsLetter(r) {
