@@ -14,6 +14,7 @@ type Page = 'market' | 'agent' | 'manage' | 'tokens'
 const commerce = '/api/commerce'
 const agent = '/api/agent'
 const paymentAPI = '/api/payments'
+const agentWorkspaceURL = 'http://localhost:5174/'
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init)
@@ -109,11 +110,10 @@ function App() {
   }
 
   function addToBag(product: Product) {
-    const currentQuantity = bag[product.id]?.quantity ?? 0
-    if (product.stock < 1 || currentQuantity >= product.stock) { tell('That’s all the available stock for this find.'); return }
-    if (bagItems.length && bagCurrency !== product.currency) { tell('An order can only include products in the same currency.'); return }
-    setBag((current) => ({ ...current, [product.id]: { product, quantity: (current[product.id]?.quantity ?? 0) + 1 } }))
-    tell(`${product.name} added to your Agent brief`)
+    const shopName = shops.find((shop) => shop.id === product.shop_id)?.name ?? 'the catalog'
+    const destination = new URL(agentWorkspaceURL)
+    destination.searchParams.set('request', `Find ${product.name} from ${shopName}`)
+    window.location.assign(destination.toString())
   }
 
   function changeQuantity(productId: string, quantity: number) {
@@ -268,11 +268,11 @@ function App() {
         <button className="wordmark" onClick={() => setPage('market')} aria-label="Common Market home"><span className="brand-symbol">c</span> common<span>market</span></button>
         <nav className="main-nav" aria-label="Main navigation">
           <button className={page === 'market' ? 'nav-link active' : 'nav-link'} onClick={() => { setPage('market'); void loadCatalog('') }}>Discover</button>
-          <button className={page === 'agent' ? 'nav-link active' : 'nav-link'} onClick={() => setPage('agent')}>Your agent <span className="nav-spark">✳</span></button>
+          <a className="nav-link app-link" href={agentWorkspaceURL}>Agent workspace <span className="nav-spark">✳</span></a>
           <button className={page === 'manage' ? 'nav-link active' : 'nav-link'} onClick={() => { setPage('manage'); void loadCatalog('', true) }}>Manage</button>
-          <button className={page === 'tokens' ? 'nav-link active' : 'nav-link'} onClick={() => setPage('tokens')}>Payment limits</button>
+          <a className="nav-link app-link" href="http://localhost:5175/">Payment Provider <span>↗</span></a>
         </nav>
-        <button className="bag-trigger" onClick={() => setPage('agent')}><span className="bag-icon">▱</span><span>Agent brief</span><b>{bagCount}</b></button>
+        <a className="bag-trigger" href={agentWorkspaceURL}><span className="bag-icon">✳</span><span>Open Agent</span><b>↗</b></a>
       </header>
 
       <main>
@@ -312,14 +312,14 @@ function App() {
           </section>
 
           <section className="catalog-section">
-            <div className="catalog-heading"><div><div className="section-kicker">THE GOOD STUFF</div><h2>Things you’ll want to keep.</h2></div><div className="catalog-meta"><span className="live-dot" /> {visibleProducts.length} finds <span className="heading-rule" /> <button onClick={() => { setPage('agent'); setAgentPrompt('Help me find something thoughtful from these shops.') }}>Need a hand? Ask your agent <b>↗</b></button></div></div>
+            <div className="catalog-heading"><div><div className="section-kicker">THE GOOD STUFF</div><h2>Things you’ll want to keep.</h2></div><div className="catalog-meta"><span className="live-dot" /> {visibleProducts.length} finds <span className="heading-rule" /> <a href={`${agentWorkspaceURL}?request=${encodeURIComponent('Help me find something thoughtful from these shops.')}`}>Need a hand? Ask your agent <b>↗</b></a></div></div>
             {catalogError && <div className="error-banner">Couldn’t reach the catalog: {catalogError}</div>}
             {catalogBusy ? <div className="loading-panel"><span className="spinner" />Gathering the good stuff...</div> : visibleProducts.length ? <div className="product-grid">{visibleProducts.map((product, index) => <ProductCard key={product.id} product={product} shopName={shops.find((shop) => shop.id === product.shop_id)?.name ?? 'Independent shop'} index={index} onAdd={addToBag} />)}</div> : <div className="empty-panel"><span>✳</span><h3>Nothing here just yet.</h3><p>Try another shop or search for something else.</p></div>}
           </section>
 
           <section className="order-lookup"><div className="lookup-copy"><div className="section-kicker">ALREADY FOUND SOMETHING?</div><h2>See how it’s going.</h2><p>Paste your order UUID to check its latest payment status and item details.</p></div><form onSubmit={lookupOrder}><label htmlFor="order-uuid">ORDER UUID</label><div className="lookup-input"><input id="order-uuid" value={orderLookupID} onChange={(event) => setOrderLookupID(event.target.value)} placeholder="Paste your order ID" /><button className="button button-dark" disabled={orderLookupBusy || !orderLookupID.trim()}>{orderLookupBusy ? 'Looking...' : <>Find order <span>↗</span></>}</button></div></form>{lookedUpOrder && <div className="looked-up-order"><div className="lookup-order-top"><div><div className="section-kicker">ORDER {lookedUpOrder.id}</div><span className="lookup-date">Created {dateLabel(lookedUpOrder.created_at)}</span></div><StatusPill status={lookedUpOrder.status} /></div><div className="lookup-order-items">{lookedUpOrder.items.map((item) => <div key={item.product_id}><span>{item.quantity} × {item.product_name}</span><b>{money(item.subtotal_cents, lookedUpOrder.currency)}</b></div>)}</div><div className="lookup-order-total"><span>Total</span><b>{money(lookedUpOrder.total_cents, lookedUpOrder.currency)}</b></div>{lookedUpOrder.paid_at && <small className="paid-note">Paid {dateLabel(lookedUpOrder.paid_at)}</small>}</div>}</section>
 
-          <section className="agent-invite"><div className="invite-mark">✳</div><div><div className="section-kicker">A SHOPPING PARTNER WITH GOOD TASTE</div><h2>Tell your agent what you have in mind.</h2><p>It’ll search across shops, keep your budget in mind, and take care of the details when you’re ready.</p></div><button className="button button-light" onClick={() => setPage('agent')}>Meet your agent <span>↗</span></button></section>
+          <section className="agent-invite"><div className="invite-mark">✳</div><div><div className="section-kicker">A SHOPPING PARTNER WITH GOOD TASTE</div><h2>Tell your agent what you have in mind.</h2><p>It’ll search across shops, compare similar finds, and keep your budget in mind.</p></div><a className="button button-light" href={agentWorkspaceURL}>Meet your agent <span>↗</span></a></section>
         </>}
 
         {page === 'agent' && <section className="workspace-page">
@@ -362,7 +362,7 @@ function App() {
 }
 
 function ProductCard({ product, shopName, index, onAdd }: { product: Product; shopName: string; index: number; onAdd: (product: Product) => void }) {
-  return <article className="product-card"><div className={`product-art product-tone-${index % 6}`}><div className="art-noise" /><div className={`product-object object-${index % 6}`}><span>{product.name.slice(0, 1)}</span></div><span className="product-edition">CM / {String(index + 1).padStart(2, '0')}</span><button className="favorite-button" disabled={product.stock < 1} aria-label={`Add ${product.name} to Agent brief`} onClick={() => onAdd(product)}>＋</button><span className="product-stock">{product.stock > 0 ? 'READY TO SHIP' : 'OUT OF STOCK'}</span></div><div className="product-details"><div className="product-shop-name">{shopName}</div><div className="product-name-row"><h3>{product.name}</h3><strong>{money(product.price_cents, product.currency)}</strong></div><div className="product-card-foot"><span>{product.stock > 0 ? `${product.stock} in stock` : 'Currently unavailable'}</span><button disabled={product.stock < 1} onClick={() => onAdd(product)}>Add to brief <b>↗</b></button></div></div></article>
+  return <article className="product-card"><div className={`product-art product-tone-${index % 6}`}><div className="art-noise" /><div className={`product-object object-${index % 6}`}><span>{product.name.slice(0, 1)}</span></div><span className="product-edition">CM / {String(index + 1).padStart(2, '0')}</span><button className="favorite-button" disabled={product.stock < 1} aria-label={`Ask Agent about ${product.name}`} onClick={() => onAdd(product)}>＋</button><span className="product-stock">{product.stock > 0 ? 'READY TO SHIP' : 'OUT OF STOCK'}</span></div><div className="product-details"><div className="product-shop-name">{shopName}</div><div className="product-name-row"><h3>{product.name}</h3><strong>{money(product.price_cents, product.currency)}</strong></div><div className="product-card-foot"><span>{product.stock > 0 ? `${product.stock} in stock` : 'Currently unavailable'}</span><button disabled={product.stock < 1} onClick={() => onAdd(product)}>Ask Agent <b>↗</b></button></div></div></article>
 }
 
 function ManagePage({ shops, products, adminKey, onAdminKeyChange, onRefresh, tell }: { shops: Shop[]; products: Product[]; adminKey: string; onAdminKeyChange: (value: string) => void; onRefresh: () => Promise<void>; tell: (message: string) => void }) {

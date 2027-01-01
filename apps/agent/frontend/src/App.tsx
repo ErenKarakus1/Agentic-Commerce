@@ -23,7 +23,7 @@ const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Cont
 
 export default function App() {
   const [apiKey, setApiKey] = useState(readKey)
-  const [prompt, setPrompt] = useState('')
+  const [prompt, setPrompt] = useState(() => new URLSearchParams(window.location.search).get('request') ?? '')
   const [search, setSearch] = useState<SearchResult | null>(null)
   const [selected, setSelected] = useState<Record<string, number>>({})
   const [maxTotal, setMaxTotal] = useState('')
