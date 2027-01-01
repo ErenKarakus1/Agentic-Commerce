@@ -28,7 +28,6 @@ export default function App() {
   const [prompt, setPrompt] = useState(() => new URLSearchParams(window.location.search).get('request') ?? '')
   const [search, setSearch] = useState<SearchResult | null>(null)
   const [selected, setSelected] = useState<Record<string, number>>({})
-  const [maxTotal, setMaxTotal] = useState('')
   const [scheduleAt, setScheduleAt] = useState('')
   const [scheduled, setScheduled] = useState<Payment[]>([])
   const [history, setHistory] = useState<History[]>([])
@@ -61,7 +60,6 @@ export default function App() {
         headers: { 'Content-Type': 'application/json', ...(apiKey.trim() ? { 'X-Agent-API-Key': apiKey.trim() } : {}), ...(paymentToken.trim() ? { 'X-Payment-Agent-Token': paymentToken.trim() } : {}) },
       })
       setSearch(result); setSelected({})
-      if (result.criteria.max_total_cents != null) setMaxTotal((result.criteria.max_total_cents / 100).toFixed(2))
       if (result.action) {
         setPurchase({ order: result.action.order, payment: result.action.payment })
         notify('success', result.action.kind === 'schedule' ? 'I found a match and scheduled the payment.' : 'I found a match and completed the purchase.')
@@ -88,7 +86,7 @@ export default function App() {
     if (!items.length) { notify('error', 'Choose at least one product.'); return }
     if (scheduledPayment && !scheduleAt) { notify('error', 'Choose a time for the scheduled payment.'); return }
     const criteria = search?.criteria
-    const cap = Number(maxTotal) > 0 ? Math.round(Number(maxTotal) * 100) : criteria?.max_total_cents ?? total
+    const cap = criteria?.max_total_cents ?? total
     setBusy(scheduledPayment ? 'schedule' : 'purchase'); clearToast(); setPurchase(null)
     try {
       const result = await request<{ order: Order; payment: Payment }>(scheduledPayment ? '/api/v1/scheduled-purchases' : '/api/v1/purchases', {
@@ -120,7 +118,7 @@ export default function App() {
             {search.comparison && <div className="comparison-card"><div className="comparison-heading"><span className="comparison-mark">↔</span><div><span className="eyebrow">SIDE-BY-SIDE THINKING</span><h3>Here’s how they stack up.</h3></div></div><p>{search.comparison.summary}</p>{search.comparison.tradeoffs.length > 0 && <ul>{search.comparison.tradeoffs.map((tradeoff, index) => <li key={`${index}-${tradeoff}`}>{tradeoff}</li>)}</ul>}{search.comparison.recommended_product_id && <div className="recommendation"><b>Agent’s pick: {search.results.find((result) => result.product.id === search.comparison?.recommended_product_id)?.product.name}</b><span>{search.comparison.recommendation_reason}</span></div>}</div>}
             {search.results.map(({ product, shop_name, matched_term }, index) => <article className="result" key={product.id}><div className={`art art-${index % 4}`}>{product.name.slice(0, 1)}</div><div className="result-copy">{search.comparison?.recommended_product_id === product.id && <span className="recommendation-tag">AGENT’S PICK</span>}<span className="eyebrow">{shop_name} · {matched_term || 'MATCH'}</span><h3>{product.name}</h3><p>{product.description || 'A thoughtful find from an independent shop.'}</p><b>{money(product.price_cents, product.currency)}</b><small>{product.stock} available</small></div><label className="quantity">ADD<select disabled={product.stock < 1} value={selected[product.id] ?? 0} onChange={(event) => chooseProduct(product, Number(event.target.value))}>{Array.from({ length: Math.min(product.stock, 9) + 1 }, (_, quantity) => <option key={quantity} value={quantity}>{quantity === 0 ? 'No' : quantity}</option>)}</select></label></article>)}
             {!search.results.length && <p className="empty">No matches yet. Try describing a different style, shop, or budget.</p>}
-            {!!search.results.length && <div className="purchase-box"><div className="budget-fields"><label>YOUR ORDER CEILING <div className="money-input"><span>{search.criteria.currency ?? 'USD'}</span><input type="number" min="0.01" step="0.01" value={maxTotal} onChange={(event) => setMaxTotal(event.target.value)} /></div></label><div className="order-total"><span>Selected total</span><b>{money(total, search.criteria.currency ?? 'USD')}</b></div></div><div className="checkout-row"><label className="schedule-date">Schedule for<input type="datetime-local" value={scheduleAt} onChange={(event) => setScheduleAt(event.target.value)} /></label><button className="button outline" disabled={!total || Boolean(busy)} onClick={() => void checkout(true)}>Schedule payment</button><button className="button dark" disabled={!total || Boolean(busy)} onClick={() => void checkout(false)}>{busy === 'purchase' ? 'Working…' : 'Purchase now ↗'}</button></div></div>}
+            {!!search.results.length && <div className="purchase-box"><div className="order-total"><span>Selected total</span><b>{money(total, search.criteria.currency ?? 'USD')}</b></div><div className="checkout-row"><label className="schedule-date">Schedule for<input type="datetime-local" value={scheduleAt} onChange={(event) => setScheduleAt(event.target.value)} /></label><button className="button outline" disabled={!total || Boolean(busy)} onClick={() => void checkout(true)}>Schedule payment</button><button className="button dark" disabled={!total || Boolean(busy)} onClick={() => void checkout(false)}>{busy === 'purchase' ? 'Working…' : 'Purchase now ↗'}</button></div></div>}
           </section>}
           {purchase && <section className="panel receipt"><div className="eyebrow">{purchase.payment.status.toUpperCase()}</div><h2>{purchase.payment.scheduled_at ? 'Payment scheduled' : 'Your purchase is in.'}</h2><p>Order {purchase.order.id}</p><div className="receipt-total"><span>{purchase.order.items.map((item) => `${item.quantity} × ${item.product_name}`).join(' · ')}</span><b>{money(purchase.order.total_cents, purchase.order.currency)}</b></div><small>Payment reference {purchase.payment.id}</small></section>}
         </div>
