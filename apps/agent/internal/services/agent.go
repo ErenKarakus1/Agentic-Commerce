@@ -43,6 +43,10 @@ func NewAgentService(openAIKey, model, ecommerceURL, ecommerceAgentServiceKey, p
 }
 
 func (s *AgentService) CreatePurchase(ctx context.Context, req models.CreatePurchaseRequest) (models.PurchaseResponse, error) {
+	return s.CreatePurchaseWithToken(ctx, req, "")
+}
+
+func (s *AgentService) CreatePurchaseWithToken(ctx context.Context, req models.CreatePurchaseRequest, requestToken string) (models.PurchaseResponse, error) {
 	if err := validations.ValidateCreatePurchaseRequest(req); err != nil {
 		return models.PurchaseResponse{}, err
 	}
@@ -50,7 +54,8 @@ func (s *AgentService) CreatePurchase(ctx context.Context, req models.CreatePurc
 	if err != nil {
 		return models.PurchaseResponse{}, err
 	}
-	if strings.TrimSpace(s.paymentToken) == "" {
+	requestToken = s.resolvePaymentToken(requestToken)
+	if requestToken == "" {
 		return models.PurchaseResponse{}, ErrPurchaseNotConfigured
 	}
 	if s.agentID == uuid.Nil {
@@ -60,7 +65,7 @@ func (s *AgentService) CreatePurchase(ctx context.Context, req models.CreatePurc
 	if err != nil {
 		return models.PurchaseResponse{}, err
 	}
-	payment, err := s.payments.CreatePayment(ctx, s.paymentToken, order)
+	payment, err := s.payments.CreatePayment(ctx, requestToken, order)
 	if err != nil {
 		return models.PurchaseResponse{Order: order}, fmt.Errorf("payment attempt for order %d failed: %w", order.ID, err)
 	}
@@ -73,6 +78,10 @@ func (s *AgentService) CreatePurchase(ctx context.Context, req models.CreatePurc
 }
 
 func (s *AgentService) CreateScheduledPurchase(ctx context.Context, req models.CreateScheduledPurchaseRequest) (models.ScheduledPurchaseResponse, error) {
+	return s.CreateScheduledPurchaseWithToken(ctx, req, "")
+}
+
+func (s *AgentService) CreateScheduledPurchaseWithToken(ctx context.Context, req models.CreateScheduledPurchaseRequest, requestToken string) (models.ScheduledPurchaseResponse, error) {
 	if err := validations.ValidateCreateScheduledPurchaseRequest(req); err != nil {
 		return models.ScheduledPurchaseResponse{}, err
 	}
@@ -83,7 +92,8 @@ func (s *AgentService) CreateScheduledPurchase(ctx context.Context, req models.C
 	if err != nil {
 		return models.ScheduledPurchaseResponse{}, err
 	}
-	if strings.TrimSpace(s.paymentToken) == "" {
+	requestToken = s.resolvePaymentToken(requestToken)
+	if requestToken == "" {
 		return models.ScheduledPurchaseResponse{}, ErrPurchaseNotConfigured
 	}
 	if s.agentID == uuid.Nil {
@@ -93,11 +103,18 @@ func (s *AgentService) CreateScheduledPurchase(ctx context.Context, req models.C
 	if err != nil {
 		return models.ScheduledPurchaseResponse{}, err
 	}
-	payment, err := s.payments.CreateScheduledPayment(ctx, s.paymentToken, order, req.ScheduledAt)
+	payment, err := s.payments.CreateScheduledPayment(ctx, requestToken, order, req.ScheduledAt)
 	if err != nil {
 		return models.ScheduledPurchaseResponse{Order: order}, fmt.Errorf("schedule payment for order %d failed: %w", order.ID, err)
 	}
 	return models.ScheduledPurchaseResponse{Order: order, Payment: payment}, nil
+}
+
+func (s *AgentService) resolvePaymentToken(requestToken string) string {
+	if requestToken = strings.TrimSpace(requestToken); requestToken != "" {
+		return requestToken
+	}
+	return strings.TrimSpace(s.paymentToken)
 }
 
 func (s *AgentService) applyNaturalLanguageConstraints(ctx context.Context, req models.CreatePurchaseRequest) (models.CreatePurchaseRequest, error) {

@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useMemo, useState } from 'react'
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 
 type Shop = { id: string; name: string; description: string }
 type Product = { id: string; shop_id: string; name: string; description: string; price_cents: number; currency: string; stock: number; active: boolean }
@@ -62,6 +62,7 @@ function App() {
   const [adminKey, setAdminKey] = useState(() => sessionStorage.getItem('payment-admin-key') ?? '')
   const [busyAction, setBusyAction] = useState('')
   const [notice, setNotice] = useState('')
+  const noticeTimer = useRef<number | null>(null)
   const [orderLookupID, setOrderLookupID] = useState('')
   const [lookedUpOrder, setLookedUpOrder] = useState<Order | null>(null)
   const [orderLookupBusy, setOrderLookupBusy] = useState(false)
@@ -103,10 +104,18 @@ function App() {
   }
 
   useEffect(() => { void loadCatalog('') }, [])
+  useEffect(() => () => { if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current) }, [])
 
   function tell(message: string) {
+    if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current)
     setNotice(message)
-    window.setTimeout(() => setNotice(''), 4200)
+    noticeTimer.current = window.setTimeout(() => { setNotice(''); noticeTimer.current = null }, 5000)
+  }
+
+  function clearNotice() {
+    if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current)
+    noticeTimer.current = null
+    setNotice('')
   }
 
   function addToBag(product: Product) {
@@ -356,7 +365,7 @@ function App() {
         </section>}
       </main>
       <footer className="footer"><div className="footer-brand"><span className="brand-symbol">c</span> common<span>market</span></div><p>Good things find their way.</p><div>Independent by nature <span>·</span> Thoughtful by design</div></footer>
-      {notice && <div className="toast"><span>✳</span>{notice}<button onClick={() => setNotice('')}>×</button></div>}
+      {notice && <div className="toast" role="status"><span>✳</span>{notice}<button onClick={clearNotice} aria-label="Dismiss notification">×</button></div>}
     </div>
   )
 }

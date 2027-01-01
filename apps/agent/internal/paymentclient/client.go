@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -26,6 +27,26 @@ func New(baseURL, internalKey string) *Client {
 
 var ErrPaymentNotFound = errors.New("payment not found")
 var ErrStatusLookupNotConfigured = errors.New("payment status lookup is not configured")
+
+type ProviderError struct {
+	Code       string
+	Message    string
+	StatusCode int
+}
+
+func (e *ProviderError) Error() string { return e.Message }
+
+func readProviderError(response *http.Response) error {
+	body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
+	var payload struct {
+		Code  string `json:"code"`
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(body, &payload) != nil || strings.TrimSpace(payload.Error) == "" {
+		payload.Error = fmt.Sprintf("Payment Provider returned HTTP %d", response.StatusCode)
+	}
+	return &ProviderError{Code: payload.Code, Message: payload.Error, StatusCode: response.StatusCode}
+}
 
 func (c *Client) GetPayment(ctx context.Context, id uuid.UUID) (models.Payment, error) {
 	if strings.TrimSpace(c.internalKey) == "" {
@@ -101,7 +122,7 @@ func (c *Client) CreatePayment(ctx context.Context, token string, order models.O
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return models.Payment{}, fmt.Errorf("Payment Provider returned HTTP %d", response.StatusCode)
+		return models.Payment{}, readProviderError(response)
 	}
 	var payment models.Payment
 	if err := json.NewDecoder(response.Body).Decode(&payment); err != nil {
@@ -133,7 +154,7 @@ func (c *Client) CreateScheduledPayment(ctx context.Context, token string, order
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return models.Payment{}, fmt.Errorf("Payment Provider returned HTTP %d", response.StatusCode)
+		return models.Payment{}, readProviderError(response)
 	}
 	var payment models.Payment
 	if err := json.NewDecoder(response.Body).Decode(&payment); err != nil {

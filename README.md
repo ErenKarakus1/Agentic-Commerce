@@ -29,14 +29,9 @@ The Agent identity UUID in the default Compose configuration is `11111111-1111-4
 1. Open the Payment Provider console at http://localhost:5175.
 2. Enter `local-payment-admin-key` as the admin key.
 3. Issue a token for the Agent UUID above, with the currency, total limit, per-payment limit, and expiry you want.
-4. Copy the bearer token into `PAYMENT_AGENT_TOKEN` in `.env` (create `.env` from `.env.example` if needed).
-5. Restart the Agent with the new token:
+4. Open the Agent workspace at http://localhost:5174, enter `local-agent-api-key`, and paste the copied bearer token into **Payment Provider token** under Agent access.
 
-   ```sh
-   docker compose up -d --force-recreate agent
-   ```
-
-The Agent API key for the workspace is `local-agent-api-key`. The Agent frontend asks for this key when you make a purchase or load private history and schedules. To enable natural-language search, set `OPENAI_API_KEY` in `.env` and recreate the Agent container.
+The Agent frontend keeps these credentials in the current browser tab and sends them only with requests that need them. No Agent restart is needed. When the token expires or is revoked, issue a replacement and paste it into the same field. The Agent API key for the workspace is `local-agent-api-key`. To enable natural-language search and comparison, set `OPENAI_API_KEY` in `.env` and recreate the Agent container.
 
 The ecommerce management key is `local-ecommerce-admin-key`; enter it in the Manage area of the storefront to create or edit shops and products.
 

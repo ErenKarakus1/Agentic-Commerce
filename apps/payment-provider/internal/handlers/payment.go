@@ -131,13 +131,13 @@ func createPaymentHandler(service *services.PaymentService) gin.HandlerFunc {
 func writePaymentError(ctx *gin.Context, err error) {
 	switch {
 	case errors.Is(err, redisstore.ErrInvalidAgentToken):
-		ctx.JSON(http.StatusUnauthorized, gin.H{"error": "agent token is invalid or expired"})
+		ctx.JSON(http.StatusUnauthorized, gin.H{"code": "agent_token_invalid", "error": "agent token is invalid, expired, or revoked"})
 	case errors.Is(err, redisstore.ErrPerPaymentLimit):
-		ctx.JSON(http.StatusForbidden, gin.H{"error": "payment exceeds token per-payment limit"})
+		ctx.JSON(http.StatusForbidden, gin.H{"code": "payment_per_payment_limit", "error": "payment exceeds the token's per-payment limit"})
 	case errors.Is(err, redisstore.ErrTotalSpendLimit):
-		ctx.JSON(http.StatusForbidden, gin.H{"error": "payment exceeds token total spend limit"})
+		ctx.JSON(http.StatusForbidden, gin.H{"code": "payment_total_limit", "error": "payment exceeds the token's remaining total budget"})
 	case errors.Is(err, redisstore.ErrTokenCurrencyMismatch):
-		ctx.JSON(http.StatusForbidden, gin.H{"error": "payment currency does not match token currency"})
+		ctx.JSON(http.StatusForbidden, gin.H{"code": "payment_currency_mismatch", "error": "payment currency does not match the token currency"})
 	case errors.Is(err, services.ErrPaymentIntegrationNotConfigured):
 		ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "ecommerce payment callback is not configured"})
 	case errors.Is(err, services.ErrEcommerceOrderNotFound):

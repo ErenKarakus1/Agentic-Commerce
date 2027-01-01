@@ -104,18 +104,23 @@ func scheduledPurchaseHandler(service *services.AgentService, agentAPIKey string
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		scheduled, err := service.CreateScheduledPurchase(ctx.Request.Context(), req)
+		scheduled, err := service.CreateScheduledPurchaseWithToken(ctx.Request.Context(), req, ctx.GetHeader("X-Payment-Agent-Token"))
 		if err != nil {
 			if errors.Is(err, services.ErrSearchNotConfigured) {
 				ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "natural-language constraints are not configured"})
 				return
 			}
 			if errors.Is(err, services.ErrPurchaseNotConfigured) {
-				ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "payment agent token is not configured"})
+				ctx.JSON(http.StatusServiceUnavailable, gin.H{"code": "payment_token_required", "error": "Connect a Payment Provider token in Agent access before scheduling a payment."})
 				return
 			}
 			if errors.Is(err, services.ErrAgentIdentityNotConfigured) {
 				ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "agent identity is not configured"})
+				return
+			}
+			var providerError *paymentclient.ProviderError
+			if errors.As(err, &providerError) {
+				ctx.JSON(providerError.StatusCode, gin.H{"code": providerError.Code, "error": paymentFailureMessage(providerError), "order": scheduled.Order})
 				return
 			}
 			if scheduled.Order.ID != uuid.Nil {
@@ -151,18 +156,23 @@ func purchaseHandler(service *services.AgentService, agentAPIKey string) gin.Han
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		purchase, err := service.CreatePurchase(ctx.Request.Context(), req)
+		purchase, err := service.CreatePurchaseWithToken(ctx.Request.Context(), req, ctx.GetHeader("X-Payment-Agent-Token"))
 		if err != nil {
 			if errors.Is(err, services.ErrSearchNotConfigured) {
 				ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "natural-language constraints are not configured"})
 				return
 			}
 			if errors.Is(err, services.ErrPurchaseNotConfigured) {
-				ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "payment agent token is not configured"})
+				ctx.JSON(http.StatusServiceUnavailable, gin.H{"code": "payment_token_required", "error": "Connect a Payment Provider token in Agent access before purchasing."})
 				return
 			}
 			if errors.Is(err, services.ErrAgentIdentityNotConfigured) {
 				ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "agent identity is not configured"})
+				return
+			}
+			var providerError *paymentclient.ProviderError
+			if errors.As(err, &providerError) {
+				ctx.JSON(providerError.StatusCode, gin.H{"code": providerError.Code, "error": paymentFailureMessage(providerError), "order": purchase.Order})
 				return
 			}
 			if errors.Is(err, services.ErrPurchaseHistorySave) {
@@ -180,6 +190,21 @@ func purchaseHandler(service *services.AgentService, agentAPIKey string) gin.Han
 			return
 		}
 		ctx.JSON(http.StatusCreated, purchase)
+	}
+}
+
+func paymentFailureMessage(providerError *paymentclient.ProviderError) string {
+	switch providerError.Code {
+	case "agent_token_invalid":
+		return "The Payment Provider token is expired or revoked. Issue a fresh token and replace it in Agent access."
+	case "payment_per_payment_limit":
+		return "This order is above the token's per-payment limit. Lower the order total or issue a token with a higher per-payment limit."
+	case "payment_total_limit":
+		return "This order exceeds the token's remaining budget. Lower the order total or issue a token with a higher total limit."
+	case "payment_currency_mismatch":
+		return "The order currency does not match the token currency. Issue a token for the order currency."
+	default:
+		return providerError.Message
 	}
 }
 
