@@ -37,7 +37,7 @@ docker compose up -d --build
 go -C tools/test-runner run . -e2e
 ```
 
-The E2E test checks successful purchases and history ordering; insufficient stock, per-payment and total limits, and currency mismatch; schedule ordering, cancellation and repeated cancellation; stock and budget release; and revoked-token behavior. It uses the local Compose keys by default. For customized keys or ports, set `E2E_ECOMMERCE_URL`, `E2E_PAYMENT_PROVIDER_URL`, `E2E_AGENT_URL`, `E2E_ECOMMERCE_ADMIN_KEY`, `E2E_ECOMMERCE_AGENT_SERVICE_KEY`, `E2E_PAYMENT_ADMIN_KEY`, `E2E_AGENT_API_KEY`, and `E2E_AGENT_ID` in the shell before running it.
+The E2E test checks successful purchases and history ordering; insufficient stock, per-payment and total limits, currency mismatch, and concurrent purchases against one remaining budget; schedule ordering, amounts above the per-payment cap, schedules beyond remaining token budget, cancellation and repeat cancellation; stock and budget release; and rejected purchase/schedule attempts with revoked tokens. It uses the local Compose keys by default. For customized keys or ports, set `E2E_ECOMMERCE_URL`, `E2E_PAYMENT_PROVIDER_URL`, `E2E_AGENT_URL`, `E2E_ECOMMERCE_ADMIN_KEY`, `E2E_ECOMMERCE_AGENT_SERVICE_KEY`, `E2E_PAYMENT_ADMIN_KEY`, `E2E_AGENT_API_KEY`, and `E2E_AGENT_ID` in the shell before running it.
 
 ## Connect the Agent to payments
 

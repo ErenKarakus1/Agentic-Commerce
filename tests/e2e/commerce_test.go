@@ -3,6 +3,8 @@ package e2e
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strconv"
@@ -24,19 +26,41 @@ func newAPI(base string) api {
 
 func (a api) call(t *testing.T, method, path string, body any, headers map[string]string, target any, wantStatus ...int) int {
 	t.Helper()
+	status, payload, err := a.raw(method, path, body, headers)
+	if err != nil {
+		t.Fatalf("call %s %s: %v", method, path, err)
+	}
+	accepted := false
+	for _, expected := range wantStatus {
+		accepted = accepted || status == expected
+	}
+	if !accepted {
+		var details any
+		_ = json.Unmarshal(payload, &details)
+		t.Fatalf("%s %s returned %d, wanted %v: %#v", method, path, status, wantStatus, details)
+	}
+	if target != nil {
+		if err := json.Unmarshal(payload, target); err != nil {
+			t.Fatalf("decode %s %s response: %v", method, path, err)
+		}
+	}
+	return status
+}
+
+func (a api) raw(method, path string, body any, headers map[string]string) (int, []byte, error) {
 	var encoded *bytes.Reader
 	if body == nil {
 		encoded = bytes.NewReader(nil)
 	} else {
 		data, err := json.Marshal(body)
 		if err != nil {
-			t.Fatalf("encode %s %s: %v", method, path, err)
+			return 0, nil, fmt.Errorf("encode request: %w", err)
 		}
 		encoded = bytes.NewReader(data)
 	}
 	req, err := http.NewRequest(method, a.base+path, encoded)
 	if err != nil {
-		t.Fatalf("build %s %s: %v", method, path, err)
+		return 0, nil, fmt.Errorf("build request: %w", err)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -46,24 +70,14 @@ func (a api) call(t *testing.T, method, path string, body any, headers map[strin
 	}
 	response, err := a.client.Do(req)
 	if err != nil {
-		t.Fatalf("call %s %s: %v", method, path, err)
+		return 0, nil, err
 	}
 	defer response.Body.Close()
-	accepted := false
-	for _, status := range wantStatus {
-		accepted = accepted || response.StatusCode == status
+	payload, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	if err != nil {
+		return response.StatusCode, nil, err
 	}
-	if !accepted {
-		var details any
-		_ = json.NewDecoder(response.Body).Decode(&details)
-		t.Fatalf("%s %s returned %d, wanted %v: %#v", method, path, response.StatusCode, wantStatus, details)
-	}
-	if target != nil {
-		if err := json.NewDecoder(response.Body).Decode(target); err != nil {
-			t.Fatalf("decode %s %s response: %v", method, path, err)
-		}
-	}
-	return response.StatusCode
+	return response.StatusCode, payload, nil
 }
 
 func env(name, fallback string) string {
@@ -209,6 +223,91 @@ func TestCommerceJourney(t *testing.T) {
 	}
 	assertStock(t, ecommerce, product.ID, 26)
 
+	concurrentTokenID, concurrentToken := issueToken("USD", 500, 500)
+	type concurrentResult struct {
+		status  int
+		payload []byte
+		err     error
+	}
+	results := make(chan concurrentResult, 2)
+	for range 2 {
+		go func() {
+			status, payload, err := agent.raw(http.MethodPost, "/api/v1/purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 1}}, "currency": "USD"}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": concurrentToken})
+			results <- concurrentResult{status: status, payload: payload, err: err}
+		}()
+	}
+	succeeded, overBudget := 0, 0
+	for range 2 {
+		result := <-results
+		if result.err != nil {
+			t.Fatalf("concurrent purchase request failed: %v", result.err)
+		}
+		switch result.status {
+		case http.StatusCreated:
+			var purchase struct {
+				Payment struct {
+					Status string `json:"status"`
+				} `json:"payment"`
+			}
+			if err := json.Unmarshal(result.payload, &purchase); err != nil || purchase.Payment.Status != "succeeded" {
+				t.Fatalf("concurrent success response invalid: %s (%v)", result.payload, err)
+			}
+			succeeded++
+		case http.StatusForbidden:
+			var failure struct {
+				Code string `json:"code"`
+			}
+			if err := json.Unmarshal(result.payload, &failure); err != nil || failure.Code != "payment_total_limit" {
+				t.Fatalf("concurrent rejection response invalid: %s (%v)", result.payload, err)
+			}
+			overBudget++
+		default:
+			t.Fatalf("concurrent purchase returned unexpected status %d: %s", result.status, result.payload)
+		}
+	}
+	if succeeded != 1 || overBudget != 1 {
+		t.Fatalf("atomic budget result: succeeded=%d overBudget=%d; want one of each", succeeded, overBudget)
+	}
+	assertStock(t, ecommerce, product.ID, 25)
+
+	_, schedulePerPaymentToken := issueToken("USD", 2000, 500)
+	var scheduleRejected struct {
+		Code  string `json:"code"`
+		Error string `json:"error"`
+	}
+	agent.call(t, http.MethodPost, "/api/v1/scheduled-purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 2}}, "currency": "USD", "scheduled_at": time.Now().Add(24 * time.Hour).UTC()}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": schedulePerPaymentToken}, &scheduleRejected, http.StatusForbidden)
+	if scheduleRejected.Code != "payment_per_payment_limit" {
+		t.Fatalf("scheduled per-payment limit response = %#v", scheduleRejected)
+	}
+	assertStock(t, ecommerce, product.ID, 25)
+
+	remainingBudgetTokenID, remainingBudgetToken := issueToken("USD", 1000, 1000)
+	var budgetSchedule struct {
+		Payment struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"payment"`
+	}
+	agent.call(t, http.MethodPost, "/api/v1/scheduled-purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 1}}, "currency": "USD", "scheduled_at": time.Now().Add(24 * time.Hour).UTC()}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": remainingBudgetToken}, &budgetSchedule, http.StatusCreated)
+	if budgetSchedule.Payment.ID == "" || budgetSchedule.Payment.Status != "scheduled" {
+		t.Fatalf("first budget schedule was not created: %#v", budgetSchedule)
+	}
+	agent.call(t, http.MethodPost, "/api/v1/scheduled-purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 2}}, "currency": "USD", "scheduled_at": time.Now().Add(48 * time.Hour).UTC()}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": remainingBudgetToken}, &scheduleRejected, http.StatusForbidden)
+	if scheduleRejected.Code != "payment_total_limit" {
+		t.Fatalf("scheduled remaining-budget response = %#v", scheduleRejected)
+	}
+	assertStock(t, ecommerce, product.ID, 24)
+	var budgetScheduleCancelled struct {
+		Payment struct {
+			Status string `json:"status"`
+		} `json:"payment"`
+	}
+	agent.call(t, http.MethodDelete, "/api/v1/scheduled-purchases/"+budgetSchedule.Payment.ID, nil, map[string]string{"X-Agent-API-Key": agentAPIKey}, &budgetScheduleCancelled, http.StatusOK)
+	if budgetScheduleCancelled.Payment.Status != "cancelled" {
+		t.Fatalf("budget schedule cancellation returned %q", budgetScheduleCancelled.Payment.Status)
+	}
+	assertStock(t, ecommerce, product.ID, 25)
+
 	_, cancelToken := issueToken("USD", 20000, 10000)
 	var scheduled struct {
 		Order struct {
@@ -238,7 +337,7 @@ func TestCommerceJourney(t *testing.T) {
 	if indexOfSchedule(schedules, scheduled.Payment.ID) < 0 || indexOfSchedule(schedules, scheduled.Payment.ID) >= indexOfSchedule(schedules, laterSchedule.Payment.ID) {
 		t.Fatalf("active schedules are not shown by next due time first: %#v", schedules)
 	}
-	assertStock(t, ecommerce, product.ID, 21)
+	assertStock(t, ecommerce, product.ID, 20)
 	var cancelled struct {
 		Payment struct {
 			ID     string `json:"id"`
@@ -253,7 +352,7 @@ func TestCommerceJourney(t *testing.T) {
 	if cancelled.Payment.Status != "cancelled" {
 		t.Fatalf("cancel returned status %q, want cancelled", cancelled.Payment.Status)
 	}
-	assertStock(t, ecommerce, product.ID, 24)
+	assertStock(t, ecommerce, product.ID, 23)
 	var repeatedCancel struct {
 		Payment struct {
 			Status string `json:"status"`
@@ -263,7 +362,7 @@ func TestCommerceJourney(t *testing.T) {
 	if repeatedCancel.Payment.Status != "cancelled" {
 		t.Fatalf("repeat cancellation status = %q", repeatedCancel.Payment.Status)
 	}
-	assertStock(t, ecommerce, product.ID, 24)
+	assertStock(t, ecommerce, product.ID, 23)
 	var cancelledLater struct {
 		Payment struct {
 			Status string `json:"status"`
@@ -273,7 +372,7 @@ func TestCommerceJourney(t *testing.T) {
 	if cancelledLater.Payment.Status != "cancelled" {
 		t.Fatalf("second cancel returned %q", cancelledLater.Payment.Status)
 	}
-	assertStock(t, ecommerce, product.ID, 26)
+	assertStock(t, ecommerce, product.ID, 25)
 
 	tokenID, revokeToken := issueToken("USD", 20000, 10000)
 	var revokedSchedule struct {
@@ -286,7 +385,8 @@ func TestCommerceJourney(t *testing.T) {
 		} `json:"payment"`
 	}
 	agent.call(t, http.MethodPost, "/api/v1/scheduled-purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 4}}, "currency": "USD", "scheduled_at": time.Now().Add(48 * time.Hour).UTC()}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": revokeToken}, &revokedSchedule, http.StatusCreated, http.StatusOK)
-	assertStock(t, ecommerce, product.ID, 22)
+	assertStock(t, ecommerce, product.ID, 21)
+	provider.call(t, http.MethodDelete, "/api/v1/agent-tokens/"+tokenID, nil, map[string]string{"X-Payment-Admin-Key": providerAdmin}, nil, http.StatusNoContent)
 	provider.call(t, http.MethodDelete, "/api/v1/agent-tokens/"+tokenID, nil, map[string]string{"X-Payment-Admin-Key": providerAdmin}, nil, http.StatusNoContent)
 	var scheduleStatus struct {
 		Status string `json:"status"`
@@ -295,12 +395,17 @@ func TestCommerceJourney(t *testing.T) {
 	if scheduleStatus.Status != "cancelled" {
 		t.Fatalf("revoked token left schedule status %q, want cancelled", scheduleStatus.Status)
 	}
-	assertStock(t, ecommerce, product.ID, 26)
+	assertStock(t, ecommerce, product.ID, 25)
 	agent.call(t, http.MethodPost, "/api/v1/purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 1}}, "currency": "USD"}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": revokeToken}, &rejected, http.StatusUnauthorized)
 	if rejected.Code != "agent_token_invalid" {
 		t.Fatalf("revoked-token response = %#v", rejected)
 	}
-	assertStock(t, ecommerce, product.ID, 26)
+	assertStock(t, ecommerce, product.ID, 25)
+	agent.call(t, http.MethodPost, "/api/v1/scheduled-purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 1}}, "currency": "USD", "scheduled_at": time.Now().Add(24 * time.Hour).UTC()}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": revokeToken}, &scheduleRejected, http.StatusUnauthorized)
+	if scheduleRejected.Code != "agent_token_invalid" {
+		t.Fatalf("revoked-token schedule response = %#v", scheduleRejected)
+	}
+	assertStock(t, ecommerce, product.ID, 25)
 	var tokens []struct {
 		ID         string `json:"id"`
 		Status     string `json:"status"`
@@ -309,6 +414,8 @@ func TestCommerceJourney(t *testing.T) {
 	provider.call(t, http.MethodGet, "/api/v1/agent-tokens", nil, map[string]string{"X-Payment-Admin-Key": providerAdmin}, &tokens, http.StatusOK)
 	foundRevoked := false
 	foundSpent := false
+	foundReleasedScheduleBudget := false
+	foundConcurrentSpent := false
 	for _, token := range tokens {
 		if token.ID == tokenID {
 			foundRevoked = token.Status == "revoked" && token.SpentCents == 0
@@ -316,12 +423,24 @@ func TestCommerceJourney(t *testing.T) {
 		if token.ID == totalTokenID {
 			foundSpent = token.Status == "exhausted" && token.SpentCents == 500
 		}
+		if token.ID == remainingBudgetTokenID {
+			foundReleasedScheduleBudget = token.Status == "active" && token.SpentCents == 0
+		}
+		if token.ID == concurrentTokenID {
+			foundConcurrentSpent = token.Status == "exhausted" && token.SpentCents == 500
+		}
 	}
 	if !foundRevoked {
 		t.Fatalf("revoked token %s was not listed as revoked with released spend", tokenID)
 	}
 	if !foundSpent {
 		t.Fatalf("spent token %s was not listed with the expected budget", totalTokenID)
+	}
+	if !foundReleasedScheduleBudget {
+		t.Fatalf("cancelled schedule did not release token %s budget", remainingBudgetTokenID)
+	}
+	if !foundConcurrentSpent {
+		t.Fatalf("concurrent requests exceeded token %s budget", concurrentTokenID)
 	}
 }
 
