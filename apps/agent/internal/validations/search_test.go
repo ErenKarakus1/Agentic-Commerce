@@ -98,12 +98,22 @@ func TestValidateCreateScheduledPurchaseRequest(t *testing.T) {
 
 func TestValidateSearchCriteria(t *testing.T) {
 	valid := models.SearchCriteria{Intent: "compare", Quantity: 1, SearchTerms: []string{"pan"}, SortBy: "relevance"}
+	purchase := models.SearchCriteria{Intent: "purchase", Quantity: 3, SearchTerms: []string{"lamp", "pan"}, RequestedItems: []models.RequestedSearchItem{{SearchTerm: "lamp", Quantity: 2}, {SearchTerm: "pan", Quantity: 1}}, SortBy: "relevance"}
 	tests := []struct {
 		name    string
 		mutate  func(*models.SearchCriteria)
 		wantErr bool
 	}{
 		{"valid", func(*models.SearchCriteria) {}, false},
+		{"valid multi-item purchase", func(c *models.SearchCriteria) { *c = purchase }, false},
+		{"purchase without requested items", func(c *models.SearchCriteria) { c.Intent = "purchase" }, true},
+		{"requested item without search term", func(c *models.SearchCriteria) { c.RequestedItems = []models.RequestedSearchItem{{Quantity: 1}} }, true},
+		{"requested item with zero quantity", func(c *models.SearchCriteria) {
+			c.RequestedItems = []models.RequestedSearchItem{{SearchTerm: "lamp", Quantity: 0}}
+		}, true},
+		{"duplicate requested item terms", func(c *models.SearchCriteria) {
+			c.RequestedItems = []models.RequestedSearchItem{{SearchTerm: "Lamp", Quantity: 1}, {SearchTerm: "lamp", Quantity: 2}}
+		}, true},
 		{"history intent", func(c *models.SearchCriteria) { c.Intent = "history" }, false},
 		{"unknown intent", func(c *models.SearchCriteria) { c.Intent = "refund" }, true},
 		{"zero quantity", func(c *models.SearchCriteria) { c.Quantity = 0 }, true},
@@ -130,6 +140,7 @@ func TestValidateSearchCriteria(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got := valid
 			got.SearchTerms = append([]string(nil), valid.SearchTerms...)
+			got.RequestedItems = append([]models.RequestedSearchItem(nil), valid.RequestedItems...)
 			tt.mutate(&got)
 			if err := ValidateSearchCriteria(got); (err != nil) != tt.wantErr {
 				t.Fatalf("error = %v, wantErr %v", err, tt.wantErr)

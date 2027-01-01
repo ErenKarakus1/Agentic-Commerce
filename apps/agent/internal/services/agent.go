@@ -295,9 +295,16 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 	}
 
 	terms := criteria.SearchTerms
-	if criteria.Intent != "compare" {
+	if len(criteria.RequestedItems) > 0 {
+		terms = make([]string, 0, len(criteria.RequestedItems))
+		for _, item := range criteria.RequestedItems {
+			terms = append(terms, item.SearchTerm)
+		}
+	}
+	if criteria.Intent != "compare" && len(criteria.RequestedItems) == 0 {
 		terms = terms[:1]
 	}
+	matchAllTerms := criteria.Intent != "compare" && len(criteria.RequestedItems) == 0
 	productsByID := make(map[uuid.UUID]models.Product)
 	matchedTermByID := make(map[uuid.UUID]string)
 	matchCountByID := make(map[uuid.UUID]int)
@@ -338,11 +345,11 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 
 	results := make([]models.MatchedProduct, 0, len(productsByID))
 	for id, product := range productsByID {
-		if criteria.Intent != "compare" && matchCountByID[id] != len(terms) {
+		if matchAllTerms && matchCountByID[id] != len(terms) {
 			continue
 		}
 		matchedTerm := matchedTermByID[id]
-		if criteria.Intent != "compare" {
+		if criteria.Intent != "compare" && len(criteria.RequestedItems) == 0 {
 			matchedTerm = strings.Join(terms, " ")
 		}
 		results = append(results, models.MatchedProduct{Product: product, ShopName: shopNames[product.ShopID], MatchedTerm: matchedTerm})
@@ -369,7 +376,18 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 		results = results[:100]
 	}
 	searchResponse := models.SearchResponse{Criteria: criteria, Results: results}
-	if (criteria.Intent == "compare" || criteria.Intent == "purchase" || criteria.Intent == "schedule") && len(results) >= 2 {
+	if len(criteria.RequestedItems) > 0 {
+		matchedTerms := make(map[string]struct{}, len(results))
+		for _, result := range results {
+			matchedTerms[strings.ToLower(result.MatchedTerm)] = struct{}{}
+		}
+		for _, item := range criteria.RequestedItems {
+			if _, ok := matchedTerms[strings.ToLower(item.SearchTerm)]; !ok {
+				searchResponse.UnmatchedItems = append(searchResponse.UnmatchedItems, item)
+			}
+		}
+	}
+	if (criteria.Intent == "compare" || ((criteria.Intent == "purchase" || criteria.Intent == "schedule") && len(criteria.RequestedItems) <= 1)) && len(results) >= 2 {
 		if comparer, ok := s.parser.(llm.Comparer); ok {
 			comparison, err := comparer.CompareProducts(ctx, req.Request, results)
 			if err != nil {

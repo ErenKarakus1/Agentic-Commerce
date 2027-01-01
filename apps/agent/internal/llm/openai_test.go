@@ -86,6 +86,23 @@ func TestParseProductRequestRecognizesHistoryListingLimit(t *testing.T) {
 	}
 }
 
+func TestParseProductRequestKeepsSeparatePurchaseItemsAndQuantities(t *testing.T) {
+	response := `{"status":"completed","output":[{"content":[{"type":"output_text","text":"{\"intent\":\"purchase\",\"quantity\":3,\"scheduled_at\":null,\"search_terms\":[\"Juniper Brass Desk Lamp\",\"10-Inch Cast Iron Skillet\"],\"requested_items\":[{\"search_term\":\"Juniper Brass Desk Lamp\",\"quantity\":2},{\"search_term\":\"10-Inch Cast Iron Skillet\",\"quantity\":1}],\"min_price_cents\":null,\"max_price_cents\":null,\"max_total_cents\":null,\"currency\":null,\"shop_name\":null,\"in_stock_only\":false,\"sort_by\":\"relevance\"}"}]}]}`
+	criteria, err := fakeParser(response, http.StatusOK, nil).ParseProductRequest(context.Background(), "buy 2 Juniper Brass Desk Lamps and 1 cast iron skillet", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(criteria.RequestedItems) != 2 {
+		t.Fatalf("requested items = %#v, want two separate items", criteria.RequestedItems)
+	}
+	want := []models.RequestedSearchItem{{SearchTerm: "Juniper Brass Desk Lamp", Quantity: 2}, {SearchTerm: "10-Inch Cast Iron Skillet", Quantity: 1}}
+	for i := range want {
+		if criteria.RequestedItems[i] != want[i] {
+			t.Fatalf("requested item %d = %#v, want %#v", i, criteria.RequestedItems[i], want[i])
+		}
+	}
+}
+
 func TestParseProductRequestFailures(t *testing.T) {
 	tests := []struct {
 		name, response string

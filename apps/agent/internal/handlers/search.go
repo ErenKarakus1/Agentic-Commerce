@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/ecommerceclient"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/llm"
@@ -335,20 +336,15 @@ func searchHandler(service *services.AgentService, agentAPIKey string) gin.Handl
 			return
 		}
 		if response.Criteria.Intent == "purchase" || response.Criteria.Intent == "schedule" {
-			if len(response.Results) == 0 {
+			if len(response.Results) == 0 || len(response.UnmatchedItems) > 0 {
 				ctx.JSON(http.StatusOK, response)
 				return
 			}
-			chosen := response.Results[0]
-			if response.Comparison != nil && response.Comparison.RecommendedProductID != nil {
-				for _, candidate := range response.Results {
-					if candidate.Product.ID == *response.Comparison.RecommendedProductID {
-						chosen = candidate
-						break
-					}
-				}
+			items, ok := requestedPurchaseItems(response.Criteria, response.Results, response.Comparison)
+			if !ok {
+				ctx.JSON(http.StatusOK, response)
+				return
 			}
-			items := []models.CreatePurchaseItemRequest{{ProductID: chosen.Product.ID, Quantity: response.Criteria.Quantity}}
 			request := models.CreatePurchaseRequest{
 				Items: items, MaxTotalCents: response.Criteria.MaxTotalCents,
 				MinPriceCents: response.Criteria.MinPriceCents, MaxPriceCents: response.Criteria.MaxPriceCents,
@@ -388,6 +384,42 @@ func searchHandler(service *services.AgentService, agentAPIKey string) gin.Handl
 		}
 		ctx.JSON(http.StatusOK, response)
 	}
+}
+
+func requestedPurchaseItems(criteria models.SearchCriteria, results []models.MatchedProduct, comparison *models.ProductComparison) ([]models.CreatePurchaseItemRequest, bool) {
+	requested := criteria.RequestedItems
+	if len(requested) == 0 && len(criteria.SearchTerms) > 0 {
+		requested = []models.RequestedSearchItem{{SearchTerm: criteria.SearchTerms[0], Quantity: criteria.Quantity}}
+	}
+	items := make([]models.CreatePurchaseItemRequest, 0, len(requested))
+	itemIndex := make(map[uuid.UUID]int, len(requested))
+	for _, item := range requested {
+		var chosen *models.MatchedProduct
+		for i := range results {
+			if strings.EqualFold(results[i].MatchedTerm, item.SearchTerm) {
+				chosen = &results[i]
+				break
+			}
+		}
+		if chosen == nil {
+			return nil, false
+		}
+		if len(requested) == 1 && comparison != nil && comparison.RecommendedProductID != nil {
+			for i := range results {
+				if results[i].Product.ID == *comparison.RecommendedProductID {
+					chosen = &results[i]
+					break
+				}
+			}
+		}
+		if index, exists := itemIndex[chosen.Product.ID]; exists {
+			items[index].Quantity += item.Quantity
+		} else {
+			itemIndex[chosen.Product.ID] = len(items)
+			items = append(items, models.CreatePurchaseItemRequest{ProductID: chosen.Product.ID, Quantity: item.Quantity})
+		}
+	}
+	return items, len(items) > 0
 }
 
 func writeShoppingActionError(ctx *gin.Context, err error, order models.Order) {

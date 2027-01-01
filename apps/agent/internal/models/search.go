@@ -11,17 +11,23 @@ type SearchRequest struct {
 }
 
 type SearchCriteria struct {
-	Intent        string     `json:"intent"`
-	Quantity      int        `json:"quantity"`
-	ScheduledAt   *time.Time `json:"scheduled_at"`
-	SearchTerms   []string   `json:"search_terms"`
-	MinPriceCents *int64     `json:"min_price_cents"`
-	MaxPriceCents *int64     `json:"max_price_cents"`
-	MaxTotalCents *int64     `json:"max_total_cents"`
-	Currency      *string    `json:"currency"`
-	ShopName      *string    `json:"shop_name"`
-	InStockOnly   bool       `json:"in_stock_only"`
-	SortBy        string     `json:"sort_by"`
+	Intent         string                `json:"intent"`
+	Quantity       int                   `json:"quantity"`
+	ScheduledAt    *time.Time            `json:"scheduled_at"`
+	SearchTerms    []string              `json:"search_terms"`
+	RequestedItems []RequestedSearchItem `json:"requested_items"`
+	MinPriceCents  *int64                `json:"min_price_cents"`
+	MaxPriceCents  *int64                `json:"max_price_cents"`
+	MaxTotalCents  *int64                `json:"max_total_cents"`
+	Currency       *string               `json:"currency"`
+	ShopName       *string               `json:"shop_name"`
+	InStockOnly    bool                  `json:"in_stock_only"`
+	SortBy         string                `json:"sort_by"`
+}
+
+type RequestedSearchItem struct {
+	SearchTerm string `json:"search_term"`
+	Quantity   int    `json:"quantity"`
 }
 
 type Product struct {
@@ -55,6 +61,7 @@ type ProductComparison struct {
 type SearchResponse struct {
 	Criteria        SearchCriteria          `json:"criteria"`
 	Results         []MatchedProduct        `json:"results"`
+	UnmatchedItems  []RequestedSearchItem   `json:"unmatched_items,omitempty"`
 	PurchaseHistory []PurchaseHistoryResult `json:"purchase_history"`
 	Comparison      *ProductComparison      `json:"comparison,omitempty"`
 	Action          *PurchaseAction         `json:"action,omitempty"`

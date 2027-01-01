@@ -112,6 +112,24 @@ func ValidateSearchCriteria(criteria models.SearchCriteria) error {
 		}
 		seenTerms[key] = struct{}{}
 	}
+	if (criteria.Intent == "purchase" || criteria.Intent == "schedule") && (len(criteria.RequestedItems) == 0 || len(criteria.RequestedItems) > 5) {
+		return errors.New("purchase and schedule requests require one to five requested items")
+	}
+	seenRequestedTerms := make(map[string]struct{}, len(criteria.RequestedItems))
+	for _, item := range criteria.RequestedItems {
+		term := strings.TrimSpace(item.SearchTerm)
+		if term == "" || len([]rune(term)) > 120 {
+			return errors.New("requested item search terms must be between 1 and 120 characters")
+		}
+		if item.Quantity < 1 {
+			return errors.New("requested item quantities must be positive whole numbers")
+		}
+		key := strings.ToLower(term)
+		if _, exists := seenRequestedTerms[key]; exists {
+			return errors.New("requested item search terms must be unique")
+		}
+		seenRequestedTerms[key] = struct{}{}
+	}
 	if criteria.MinPriceCents != nil && *criteria.MinPriceCents < 0 {
 		return errors.New("min_price_cents cannot be negative")
 	}
