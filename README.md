@@ -1,0 +1,67 @@
+# Agentic Commerce
+
+An MVP split into an ecommerce app, a Payment Provider, and an Agent. The repository includes a local Docker Compose stack for running all three services and their React frontends together.
+
+## Run locally
+
+Install Docker Desktop with Compose, then from the repository root:
+
+```sh
+docker compose up --build
+```
+
+Compose starts PostgreSQL, Redis, the three Go APIs, and the three frontends. The APIs run migrations on startup. First build downloads the Go and npm dependencies.
+
+| App | URL |
+| --- | --- |
+| Ecommerce storefront and shop management | http://localhost:5173 |
+| Agent workspace | http://localhost:5174 |
+| Payment Provider console | http://localhost:5175 |
+
+The API health endpoints are at `http://localhost:8080/health`, `http://localhost:8081/health`, and `http://localhost:8082/health`.
+
+The stack has local development keys as defaults. To override them, copy `.env.example` to `.env` before starting Compose. These example keys and the default PostgreSQL password are for local development only; change them before exposing the stack to other machines.
+
+## Connect the Agent to payments
+
+The Agent identity UUID in the default Compose configuration is `11111111-1111-4111-8111-111111111111`. The Payment Provider only issues a payment token; it shows the bearer secret once.
+
+1. Open the Payment Provider console at http://localhost:5175.
+2. Enter `local-payment-admin-key` as the admin key.
+3. Issue a token for the Agent UUID above, with the currency, total limit, per-payment limit, and expiry you want.
+4. Copy the bearer token into `PAYMENT_AGENT_TOKEN` in `.env` (create `.env` from `.env.example` if needed).
+5. Restart the Agent with the new token:
+
+   ```sh
+   docker compose up -d --force-recreate agent
+   ```
+
+The Agent API key for the workspace is `local-agent-api-key`. The Agent frontend asks for this key when you make a purchase or load private history and schedules. To enable natural-language search, set `OPENAI_API_KEY` in `.env` and recreate the Agent container.
+
+The ecommerce management key is `local-ecommerce-admin-key`; enter it in the Manage area of the storefront to create or edit shops and products.
+
+## Services and ports
+
+| Service | Port | Data |
+| --- | ---: | --- |
+| Ecommerce API | 8080 | PostgreSQL `ecommerce` database |
+| Payment Provider API | 8081 | PostgreSQL `payment_provider` database and Redis |
+| Agent API | 8082 | PostgreSQL `agent` database |
+| Ecommerce frontend | 5173 | React / Vite preview |
+| Agent frontend | 5174 | React / Vite preview |
+| Payment Provider frontend | 5175 | React / Vite preview |
+| PostgreSQL | 5432 | Persistent Compose volume |
+| Redis | 6379 | Token and spend enforcement |
+
+Stop the stack with `docker compose down`. PostgreSQL data stays in the Compose volume; `docker compose down -v` also removes that data.
+
+## Build the frontends without Docker
+
+Each frontend can run independently with Node.js 22 or newer. From its directory:
+
+```sh
+npm ci
+npm run dev
+```
+
+The local Vite proxy sends API calls to the corresponding Go APIs on ports 8080, 8081, and 8082.
