@@ -1,0 +1,36 @@
+package config
+
+import (
+	"log"
+	"os"
+	"strconv"
+)
+
+type Config struct {
+	HTTPAddress     string
+	RedisAddress    string
+	RedisPassword   string
+	RedisDB         int
+	PaymentAdminKey string
+}
+
+func LoadConfig() Config {
+	db, err := strconv.Atoi(envOrDefault("REDIS_DB", "0"))
+	if err != nil || db < 0 {
+		log.Fatal("REDIS_DB must be a nonnegative integer")
+	}
+	return Config{
+		HTTPAddress:     envOrDefault("HTTP_ADDR", ":8081"),
+		RedisAddress:    envOrDefault("REDIS_ADDR", "localhost:6379"),
+		RedisPassword:   os.Getenv("REDIS_PASSWORD"),
+		RedisDB:         db,
+		PaymentAdminKey: os.Getenv("PAYMENT_ADMIN_KEY"),
+	}
+}
+
+func envOrDefault(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}
