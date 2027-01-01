@@ -119,6 +119,21 @@ RETURNING id, shop_id, name, description, price_cents, currency, stock, created_
 	return product, err
 }
 
+func (r *CatalogRepository) UpdateProduct(ctx context.Context, productID uuid.UUID, req models.UpdateProductRequest) (models.Product, error) {
+	var product models.Product
+	err := r.pool.QueryRow(ctx, `
+UPDATE products
+SET name = $2, description = $3, price_cents = $4, currency = upper($5), stock = $6
+WHERE id = $1
+RETURNING id, shop_id, name, description, price_cents, trim(currency), stock, created_at`,
+		productID, strings.TrimSpace(req.Name), strings.TrimSpace(req.Description), req.PriceCents, strings.TrimSpace(req.Currency), req.Stock).
+		Scan(&product.ID, &product.ShopID, &product.Name, &product.Description, &product.PriceCents, &product.Currency, &product.Stock, &product.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return models.Product{}, ErrProductNotFound
+	}
+	return product, err
+}
+
 func (r *CatalogRepository) CreateOrder(ctx context.Context, req models.CreateOrderRequest) (models.Order, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {

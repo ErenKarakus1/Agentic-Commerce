@@ -38,6 +38,14 @@ type CreateProductRequest struct {
 	Stock       int       `json:"stock"`
 }
 
+type UpdateProductRequest struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	PriceCents  int64  `json:"price_cents"`
+	Currency    string `json:"currency"`
+	Stock       int    `json:"stock"`
+}
+
 type CreateOrderItemRequest struct {
 	ProductID uuid.UUID `json:"product_id"`
 	Quantity  int       `json:"quantity"`

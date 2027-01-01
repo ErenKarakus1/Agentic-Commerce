@@ -52,6 +52,19 @@ func (s *CatalogService) CreateProduct(ctx context.Context, req models.CreatePro
 	return s.repository.CreateProduct(ctx, req)
 }
 
+func (s *CatalogService) UpdateProduct(ctx context.Context, productID uuid.UUID, req models.UpdateProductRequest) (models.Product, error) {
+	if productID == uuid.Nil {
+		return models.Product{}, errors.New("product id is required")
+	}
+	if err := validations.ValidateUpdateProductRequest(req); err != nil {
+		return models.Product{}, err
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	req.Description = strings.TrimSpace(req.Description)
+	req.Currency = strings.ToUpper(strings.TrimSpace(req.Currency))
+	return s.repository.UpdateProduct(ctx, productID, req)
+}
+
 func (s *CatalogService) CreateOrder(ctx context.Context, req models.CreateOrderRequest) (models.Order, error) {
 	if err := validations.ValidateCreateOrderRequest(req); err != nil {
 		return models.Order{}, err

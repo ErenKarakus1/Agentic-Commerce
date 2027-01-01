@@ -23,9 +23,34 @@ func RegisterCatalogRoutes(router *gin.Engine, service *services.CatalogService,
 	api.GET("/products", listProductsHandler(service))
 	api.GET("/products/:id", getProductHandler(service))
 	api.POST("/products", createProductHandler(service))
+	api.PUT("/products/:id", updateProductHandler(service))
 	api.POST("/orders", createOrderHandler(service))
 	api.GET("/internal/orders/:id/payment-details", getOrderPaymentDetailsHandler(service, paymentServiceKey))
 	api.POST("/internal/orders/:id/payment-confirmation", confirmOrderPaymentHandler(service, paymentServiceKey))
+}
+
+func updateProductHandler(service *services.CatalogService) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		productID, ok := parseResourceID(ctx, "product")
+		if !ok {
+			return
+		}
+		var req models.UpdateProductRequest
+		if err := ctx.ShouldBindJSON(&req); err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+			return
+		}
+		product, err := service.UpdateProduct(ctx.Request.Context(), productID, req)
+		if errors.Is(err, repository.ErrProductNotFound) {
+			ctx.JSON(http.StatusNotFound, gin.H{"error": "product not found"})
+			return
+		}
+		if err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		ctx.JSON(http.StatusOK, product)
+	}
 }
 
 func getOrderPaymentDetailsHandler(service *services.CatalogService, paymentServiceKey string) gin.HandlerFunc {

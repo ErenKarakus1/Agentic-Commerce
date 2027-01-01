@@ -49,6 +49,29 @@ func ValidateCreateProductRequest(req models.CreateProductRequest) error {
 	return nil
 }
 
+func ValidateUpdateProductRequest(req models.UpdateProductRequest) error {
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return errors.New("product name is required")
+	}
+	if len([]rune(name)) > 160 {
+		return errors.New("product name must be at most 160 characters")
+	}
+	if len([]rune(req.Description)) > 4000 {
+		return errors.New("product description must be at most 4000 characters")
+	}
+	if req.PriceCents <= 0 {
+		return errors.New("price_cents must be positive")
+	}
+	if len(req.Currency) != 3 || !isASCIIAlpha(req.Currency) {
+		return errors.New("currency must be a 3-letter code")
+	}
+	if req.Stock < 0 {
+		return errors.New("stock cannot be negative")
+	}
+	return nil
+}
+
 func ValidateCreateOrderRequest(req models.CreateOrderRequest) error {
 	if req.MaxTotalCents != nil && *req.MaxTotalCents <= 0 {
 		return errors.New("max_total_cents must be positive")
