@@ -1,81 +1,243 @@
+<div align="center">
+
 # Agentic Commerce
 
-An MVP split into an ecommerce app, a Payment Provider, and an Agent. The repository includes a local Docker Compose stack for running all three services and their React frontends together.
+### A multi-shop marketplace with an AI shopping agent and a scoped payment provider.
+
+<p>
+  <img alt="Go 1.26.5" src="https://img.shields.io/badge/Go-1.26.5-00ADD8?logo=go&logoColor=white">
+  <img alt="React and TypeScript" src="https://img.shields.io/badge/React-TypeScript-3178C6?logo=typescript&logoColor=white">
+  <img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white">
+  <img alt="Redis 7" src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white">
+  <img alt="Docker Compose" src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white">
+  <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-green.svg">
+</p>
+
+[Overview](#overview) · [Architecture](#architecture) · [Features](#features) · [Run locally](#run-locally) · [Testing](#testing) · [API overview](#api-overview)
+
+</div>
+
+## Table of contents
+
+- [Overview](#overview)
+- [Features](#features)
+- [Architecture](#architecture)
+- [Technology](#technology)
+- [Run locally](#run-locally)
+- [Configure the Agent](#configure-the-agent)
+- [Testing](#testing)
+- [API overview](#api-overview)
+- [Repository layout](#repository-layout)
+- [License](#license)
+
+## Overview
+
+Agentic Commerce is a small commerce system made of three applications:
+
+| Application | Responsibility |
+| --- | --- |
+| **Ecommerce** | Shops, products, inventory, orders, and the storefront/admin UI |
+| **Payment Provider** | Short-lived agent payment tokens, spending limits, token revocation, and scheduled payment execution |
+| **Agent** | Natural-language product search and comparison, checkout, schedules, and purchase memory |
+
+The Agent can search products across shops, compare similar listings, and purchase or schedule an order when the user asks. The Payment Provider checks each payment against the token’s currency, per-payment limit, total limit, expiry, and revocation state.
+
+## Features
+
+- Multiple shops with product listings and editable inventory.
+- Natural-language product search and product comparison through the OpenAI Responses API.
+- Explicit “buy the best one” requests compare available options before purchase.
+- Short-lived payment tokens with currency, total-spend, and per-payment limits.
+- Token listing and revocation through the Payment Provider console.
+- Provider-side scheduled payments that continue after the Agent tab closes.
+- Schedule cancellation restores reserved product stock and token budget.
+- Revoking a token cancels its future scheduled payments.
+- Purchase history and scheduled-payment lists with chronological ordering.
+- Docker Compose setup for all APIs, frontends, PostgreSQL, and Redis.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Shopper[Shopper] --> StoreUI[Ecommerce UI]
+    Shopper --> AgentUI[Agent UI]
+    Admin[Provider admin] --> ProviderUI[Payment Provider UI]
+
+    StoreUI --> Ecommerce[Ecommerce API]
+    AgentUI --> Agent[Agent API]
+    ProviderUI --> Provider[Payment Provider API]
+
+    Agent -->|catalog and order requests| Ecommerce
+    Agent -->|token-authorized payments and schedules| Provider
+    Provider -->|confirm, cancel, or fail order| Ecommerce
+
+    Ecommerce --> EcommerceDB[(PostgreSQL: ecommerce)]
+    Agent --> AgentDB[(PostgreSQL: agent history)]
+    Provider --> ProviderDB[(PostgreSQL: payments and tokens)]
+    Provider --> Redis[(Redis: token and spend checks)]
+    Agent -. natural-language parsing and comparison .-> OpenAI[OpenAI Responses API]
+```
+
+### Scheduled payment lifecycle
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Agent
+    participant Shop as Ecommerce
+    participant Pay as Payment Provider
+    participant Redis
+
+    User->>Agent: Schedule a purchase
+    Agent->>Shop: Create order and reserve stock
+    Shop-->>Agent: Pending-payment order
+    Agent->>Pay: Create schedule with short-lived token
+    Pay->>Redis: Reserve token budget
+    Pay-->>Agent: Scheduled payment ID
+    Note over Agent,Pay: The payment is stored provider-side; the tab may close
+    Pay->>Pay: At due time, verify token and claim schedule
+    Pay->>Shop: Confirm order payment
+    Shop-->>Pay: Order paid
+    Pay->>Redis: Finalize spend
+```
+
+If a schedule is cancelled or its token is revoked before processing, the Provider asks Ecommerce to cancel the pending order and release stock. It also releases the token’s reserved budget. A payment that has already entered processing can complete.
+
+## Technology
+
+| Area | Technology |
+| --- | --- |
+| Backend services | Go, Gin |
+| Web apps | React, TypeScript, Vite |
+| Data | PostgreSQL, Redis |
+| Local environment | Docker Compose |
+| Natural-language interface | OpenAI Responses API |
+| Tests | Go unit tests and cross-service API E2E tests |
 
 ## Run locally
 
-Install Docker Desktop with Compose, then from the repository root:
+### Requirements
+
+- Docker Desktop or Docker Engine with the Compose plugin
+- Go 1.26.5 or newer for running tests outside the containers
+- Node.js 22 or newer only if running a frontend outside Docker
+
+Start the complete stack from the repository root:
 
 ```sh
 docker compose up --build
 ```
 
-Compose starts PostgreSQL, Redis, the three Go APIs, and the three frontends. The APIs run migrations on startup. First build downloads the Go and npm dependencies.
+Compose builds and starts PostgreSQL, Redis, the three Go APIs, and the three React frontends. On the first run it downloads dependencies and creates the application databases.
 
-| App | URL |
+| Application | URL |
 | --- | --- |
-| Ecommerce storefront and shop management | http://localhost:5173 |
-| Agent workspace | http://localhost:5174 |
-| Payment Provider console | http://localhost:5175 |
+| Ecommerce storefront and shop management | [http://localhost:5173](http://localhost:5173) |
+| Agent workspace | [http://localhost:5174](http://localhost:5174) |
+| Payment Provider console | [http://localhost:5175](http://localhost:5175) |
 
-The API health endpoints are at `http://localhost:8080/health`, `http://localhost:8081/health`, and `http://localhost:8082/health`.
+| API | Health endpoint |
+| --- | --- |
+| Ecommerce | [http://localhost:8080/health](http://localhost:8080/health) |
+| Payment Provider | [http://localhost:8081/health](http://localhost:8081/health) |
+| Agent | [http://localhost:8082/health](http://localhost:8082/health) |
 
-The stack has local development keys as defaults. To override them, copy `.env.example` to `.env` before starting Compose. These example keys and the default PostgreSQL password are for local development only; change them before exposing the stack to other machines.
+To stop the stack:
 
-## Tests
+```sh
+docker compose down
+```
 
-Run the Go unit and package tests for all three services:
+PostgreSQL data remains in the Compose volume. To also delete the local database volume, run `docker compose down -v`.
+
+## Configure the Agent
+
+The default local keys and Agent identity are:
+
+| Setting | Local value |
+| --- | --- |
+| Ecommerce admin key | `local-ecommerce-admin-key` |
+| Agent API key | `local-agent-api-key` |
+| Payment Provider admin key | `local-payment-admin-key` |
+| Agent UUID | `11111111-1111-4111-8111-111111111111` |
+
+These defaults are for local development. Copy `.env.example` to `.env` to customize the Compose environment. Do not expose the local keys or default database password to an untrusted network.
+
+### Issue a payment token
+
+1. Open the [Payment Provider console](http://localhost:5175) and enter `local-payment-admin-key`.
+2. Issue a token for Agent UUID `11111111-1111-4111-8111-111111111111`.
+3. Choose the currency, total limit, per-payment limit, and expiry.
+4. Copy the bearer token when it is shown. The secret is only shown once.
+5. Open the [Agent workspace](http://localhost:5174), enter `local-agent-api-key`, and paste the token under **Agent access**.
+
+The Agent UI keeps these credentials in the current browser tab. No container restart is needed when you replace a token. Revoked or expired tokens cannot authorize new payments.
+
+### Enable natural-language requests
+
+Set `OPENAI_API_KEY` in `.env` and recreate the Agent service:
+
+```sh
+docker compose up -d --build agent
+```
+
+The catalog, checkout APIs, and explicit product-ID E2E tests do not require an OpenAI key. Natural-language parsing and AI comparison do.
+
+## Testing
+
+Run unit and package tests for all three services:
 
 ```sh
 go -C tools/test-runner run .
 ```
 
-The Agent parser tests use a local fake Responses API, so they do not need an OpenAI key or network access. The end-to-end API journey exercises Ecommerce, Payment Provider, and Agent together. It creates a uniquely named shop and product in the configured local databases, so the stack must be running first:
+The Agent parser tests use a local fake Responses API and do not make network calls.
+
+For the cross-service E2E journey, start the Compose stack first, then run:
 
 ```sh
 docker compose up -d --build
 go -C tools/test-runner run . -e2e
 ```
 
-The E2E test checks successful purchases and history ordering; insufficient stock, per-payment and total limits, currency mismatch, and concurrent purchases against one remaining budget; schedule ordering, amounts above the per-payment cap, schedules beyond remaining token budget, cancellation and repeat cancellation; stock and budget release; and rejected purchase/schedule attempts with revoked tokens. It uses the local Compose keys by default. For customized keys or ports, set `E2E_ECOMMERCE_URL`, `E2E_PAYMENT_PROVIDER_URL`, `E2E_AGENT_URL`, `E2E_ECOMMERCE_ADMIN_KEY`, `E2E_ECOMMERCE_AGENT_SERVICE_KEY`, `E2E_PAYMENT_ADMIN_KEY`, `E2E_AGENT_API_KEY`, and `E2E_AGENT_ID` in the shell before running it.
+The E2E journey creates a uniquely named shop and product in the configured local databases. It exercises purchase and history ordering; insufficient stock; per-payment, total-budget, currency, and concurrent-spend limits; scheduled-payment limits and ordering; schedule cancellation and repeated cancellation; inventory and token-budget release; and purchase/schedule attempts after token revocation.
 
-## Connect the Agent to payments
+The E2E runner uses the local Compose keys by default. Override `E2E_ECOMMERCE_URL`, `E2E_PAYMENT_PROVIDER_URL`, `E2E_AGENT_URL`, `E2E_ECOMMERCE_ADMIN_KEY`, `E2E_ECOMMERCE_AGENT_SERVICE_KEY`, `E2E_PAYMENT_ADMIN_KEY`, `E2E_AGENT_API_KEY`, or `E2E_AGENT_ID` in the environment when using custom settings.
 
-The Agent identity UUID in the default Compose configuration is `11111111-1111-4111-8111-111111111111`. The Payment Provider only issues a payment token; it shows the bearer secret once.
+## API overview
 
-1. Open the Payment Provider console at http://localhost:5175.
-2. Enter `local-payment-admin-key` as the admin key.
-3. Issue a token for the Agent UUID above, with the currency, total limit, per-payment limit, and expiry you want.
-4. Open the Agent workspace at http://localhost:5174, enter `local-agent-api-key`, and paste the copied bearer token into **Payment Provider token** under Agent access.
+| App | Method | Endpoint | Purpose |
+| --- | --- | --- | --- |
+| Ecommerce | `GET` | `/api/v1/shops`, `/api/v1/products` | Browse shops and search products |
+| Ecommerce | `POST` | `/api/v1/shops`, `/api/v1/products` | Admin catalog management |
+| Ecommerce | `POST` | `/api/v1/orders` | Create an order and reserve stock |
+| Agent | `POST` | `/api/v1/search` | Parse and run a natural-language catalog request |
+| Agent | `POST` | `/api/v1/purchases` | Create and pay for an order |
+| Agent | `POST` | `/api/v1/scheduled-purchases` | Create a provider-side scheduled payment |
+| Agent | `GET`, `DELETE` | `/api/v1/scheduled-purchases` | List or cancel schedules |
+| Agent | `GET` | `/api/v1/purchase-history` | Read the configured Agent’s purchase history |
+| Payment Provider | `POST`, `GET`, `DELETE` | `/api/v1/agent-tokens` | Administer short-lived Agent tokens |
+| Payment Provider | `POST` | `/api/v1/payments`, `/api/v1/scheduled-payments` | Authorize a payment or schedule with a bearer token |
 
-The Agent frontend keeps these credentials in the current browser tab and sends them only with requests that need them. No Agent restart is needed. When the token expires or is revoked, issue a replacement and paste it into the same field. The Agent API key for the workspace is `local-agent-api-key`. To enable natural-language search and comparison, set `OPENAI_API_KEY` in `.env` and recreate the Agent container.
+Ecommerce and Payment Provider administration routes require their configured admin-key headers. Agent purchase, schedule, and history routes require `X-Agent-API-Key`; public search and comparison requests do not. Payment creation requires `Authorization: Bearer <agent-token>`. Service-to-service routes require service keys.
 
-In the Agent workspace, requests to “find” or “compare” show matches for review. An explicit request such as “buy the best ceramic mug under $40” searches, compares the matches, and completes one purchase within the Agent token limits. A request such as “schedule one for tomorrow at 6 PM” creates a provider-side scheduled payment; include a clear future date and time. Payment authorization still comes from the configured short-lived token and its limits.
+## Repository layout
 
-The ecommerce management key is `local-ecommerce-admin-key`; enter it in the Manage area of the storefront to create or edit shops and products.
-
-## Services and ports
-
-| Service | Port | Data |
-| --- | ---: | --- |
-| Ecommerce API | 8080 | PostgreSQL `ecommerce` database |
-| Payment Provider API | 8081 | PostgreSQL `payment_provider` database and Redis |
-| Agent API | 8082 | PostgreSQL `agent` database |
-| Ecommerce frontend | 5173 | React / Vite preview |
-| Agent frontend | 5174 | React / Vite preview |
-| Payment Provider frontend | 5175 | React / Vite preview |
-| PostgreSQL | 5432 | Persistent Compose volume |
-| Redis | 6379 | Token and spend enforcement |
-
-Stop the stack with `docker compose down`. PostgreSQL data stays in the Compose volume; `docker compose down -v` also removes that data.
-
-## Build the frontends without Docker
-
-Each frontend can run independently with Node.js 22 or newer. From its directory:
-
-```sh
-npm ci
-npm run dev
+```text
+.
+├── apps/
+│   ├── agent/                 # Agent API and React workspace
+│   ├── ecommerce/             # Catalog/order API and storefront
+│   └── payment-provider/      # Token/payment API and admin console
+├── infra/
+│   └── postgres/init/         # Creates the Agent and Provider databases
+├── tests/e2e/                 # Cross-service API journey
+├── tools/test-runner/         # Cross-platform Go test runner
+├── compose.yaml
+├── LICENSE
+└── README.md
 ```
 
-The local Vite proxy sends API calls to the corresponding Go APIs on ports 8080, 8081, and 8082.
+## License
+
+This project is licensed under the [MIT License](LICENSE).
