@@ -188,19 +188,24 @@ These defaults are for local development. Copy `.env.example` to `.env` to custo
 
 The Agent UI keeps these credentials in the current browser tab. No container restart is needed when you replace a token. Revoked or expired tokens cannot authorize new payments.
 
-### Purchase-history prompt examples
+### Prompt examples
 
-With `OPENAI_API_KEY` configured and the Agent API key entered, you can ask the Agent to list matching past purchases or use them as context:
+With `OPENAI_API_KEY` configured and the Agent API key entered, try prompts like these:
 
-- **List recent purchases:** `List the last 5 pans I bought.`
-- **Filter by product:** `Show me the last 3 coffee grinders I purchased.`
-- **Use a purchase as a search reference:** `Find a pan like the one I bought last time.`
-- **Use a usual item as a reference:** `Find the coffee beans I usually buy.`
-- **Buy a familiar item:** `Buy the same pan I bought last time.`
-- **Compare before buying:** `Compare pans like the one I bought before and buy the best one.`
-- **Schedule a familiar item:** `Schedule the same coffee filters I bought last time for Friday at 9 AM.`
+- **Find products:** `Find a handmade ceramic lamp under $80 that's in stock.`
+- **Search a shop:** `Find coffee beans from Northside Roasters.`
+- **Set quantity and budgets:** `Find 2 desk lamps under $30 each, with a total budget of $50.`
+- **Compare similar products:** `Compare the pans and recommend the best one.`
+- **Compare across categories:** `Compare a cast-iron pan and a stainless-steel pan.`
+- **Buy a product:** `Buy 2 coffee grinders from Northside Roasters for up to $100 total.`
+- **Compare and buy:** `Compare the pans and buy the best one for under $100.`
+- **Schedule a purchase:** `Schedule one coffee grinder for tomorrow at 7 PM.`
+- **List past purchases:** `List the last 5 pans I bought.`
+- **Filter purchase history:** `Show me the last 3 coffee grinders I purchased.`
+- **Use history as a reference:** `Find a pan like the one I bought last time.`
+- **Use a familiar item for a purchase:** `Buy the same pan I bought last time.`
 
-Listing requests return up to the requested number of recent matching purchases, including their purchase dates. Purchase and schedule requests also need a valid Payment Provider token within its limits.
+Search, comparison, and purchase-history requests need the Agent API key. Purchase and schedule requests also need a valid Payment Provider token within its limits. Listing requests return up to the requested number of recent matching purchases, including their purchase dates.
 
 ### Enable natural-language requests
 
