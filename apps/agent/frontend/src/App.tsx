@@ -85,7 +85,7 @@ export default function App() {
   }
 
   return <div className="shell">
-    <header className="top"><a className="brand" href="#top"><span>c</span> commonmarket <small>AGENT</small></a><div className="live"><i /> Agent service</div></header>
+    <header className="top"><a className="brand" href="#top"><span>✳</span> commonmarket <small>PERSONAL SHOPPER</small></a><div className="live"><i /> Your Agent is ready</div></header>
     <main id="top">
       <section className="hero"><div><div className="eyebrow">YOUR PERSONAL SHOPPER <b>✳</b></div><h1>Tell me what<br /><em>you have in mind.</em></h1><p>I’ll search across the shops, turn your words into useful constraints, and help you buy or schedule a purchase.</p></div><aside className="hero-note"><span>01—03</span><b>Find with<br />intention.</b><small>Search · compare · purchase</small></aside></section>
       <section className="columns">

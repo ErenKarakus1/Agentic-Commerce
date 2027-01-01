@@ -64,7 +64,7 @@ export default function App() {
   }
 
   return <div className="shell">
-    <header className="top"><a className="brand" href="#top"><span>c</span> commonmarket <small>PAYMENTS</small></a><div className="live"><i /> Payment Provider</div></header>
+    <header className="top"><a className="brand" href="#top"><span>◈</span> commonmarket <small>PAYMENT OPERATIONS</small></a><div className="live"><i /> Provider controls online</div></header>
     <main id="top">
       <section className="hero"><div><div className="eyebrow">CONTROLLED AGENT SPENDING <b>◈</b></div><h1>Good limits make<br /><em>room to trust.</em></h1><p>Issue short-lived payment access, keep each Agent inside a clear budget, and revoke a credential whenever you need to.</p></div><aside className="hero-note"><span>PAYMENT ACCESS</span><b>Short lived.<br />Budget bound.</b><small>Issue · review · revoke</small></aside></section>
       <section className="access panel"><div className="access-copy"><span className="eyebrow">ADMINISTRATION</span><h2>Connect to the provider</h2><p>The key is held in this browser tab and sent only to the Payment Provider.</p></div><label>PAYMENT ADMIN KEY<input type="password" value={adminKey} onChange={(event) => saveKey(event.target.value)} placeholder="X-Payment-Admin-Key" autoComplete="off" /></label><button className="button dark" onClick={() => void loadTokens()} disabled={busy === 'load'}>{busy === 'load' ? 'Loading ledger…' : 'Load issued tokens ↗'}</button></section>
