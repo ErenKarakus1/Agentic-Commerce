@@ -62,12 +62,14 @@ type CreateOrderRequest struct {
 }
 
 type Order struct {
-	ID         uuid.UUID   `json:"id"`
-	Status     string      `json:"status"`
-	Currency   string      `json:"currency"`
-	TotalCents int64       `json:"total_cents"`
-	Items      []OrderItem `json:"items"`
-	CreatedAt  time.Time   `json:"created_at"`
+	ID               uuid.UUID   `json:"id"`
+	Status           string      `json:"status"`
+	Currency         string      `json:"currency"`
+	TotalCents       int64       `json:"total_cents"`
+	PaymentReference *uuid.UUID  `json:"payment_reference,omitempty"`
+	Items            []OrderItem `json:"items"`
+	CreatedAt        time.Time   `json:"created_at"`
+	PaidAt           *time.Time  `json:"paid_at,omitempty"`
 }
 
 type OrderItem struct {

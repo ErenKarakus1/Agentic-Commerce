@@ -95,3 +95,10 @@ func (s *CatalogService) GetOrderPaymentDetails(ctx context.Context, orderID uui
 	}
 	return s.repository.GetOrderPaymentDetails(ctx, orderID)
 }
+
+func (s *CatalogService) GetOrder(ctx context.Context, orderID uuid.UUID) (models.Order, error) {
+	if orderID == uuid.Nil {
+		return models.Order{}, errors.New("order id is required")
+	}
+	return s.repository.GetOrder(ctx, orderID)
+}

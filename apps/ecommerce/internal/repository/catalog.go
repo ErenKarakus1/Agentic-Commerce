@@ -316,3 +316,33 @@ FROM orders WHERE id = $1`, orderID).
 	}
 	return details, err
 }
+
+func (r *CatalogRepository) GetOrder(ctx context.Context, orderID uuid.UUID) (models.Order, error) {
+	var order models.Order
+	err := r.pool.QueryRow(ctx, `
+SELECT id, status, trim(currency), total_cents, payment_reference, created_at, paid_at
+FROM orders WHERE id = $1`, orderID).
+		Scan(&order.ID, &order.Status, &order.Currency, &order.TotalCents, &order.PaymentReference, &order.CreatedAt, &order.PaidAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return models.Order{}, ErrOrderNotFound
+	}
+	if err != nil {
+		return models.Order{}, err
+	}
+	rows, err := r.pool.Query(ctx, `
+SELECT product_id, shop_id, product_name, unit_price_cents, quantity, unit_price_cents * quantity
+FROM order_items WHERE order_id = $1 ORDER BY id`, orderID)
+	if err != nil {
+		return models.Order{}, err
+	}
+	defer rows.Close()
+	order.Items = make([]models.OrderItem, 0)
+	for rows.Next() {
+		var item models.OrderItem
+		if err := rows.Scan(&item.ProductID, &item.ShopID, &item.ProductName, &item.UnitPriceCents, &item.Quantity, &item.SubtotalCents); err != nil {
+			return models.Order{}, err
+		}
+		order.Items = append(order.Items, item)
+	}
+	return order, rows.Err()
+}
