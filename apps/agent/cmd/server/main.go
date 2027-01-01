@@ -23,7 +23,7 @@ func main() {
 	}
 
 	historyRepository := repository.NewPurchaseHistoryRepository(pool)
-	agentService := services.NewAgentService(cfg.OpenAIAPIKey, cfg.OpenAIModel, cfg.EcommerceBaseURL, cfg.EcommerceAgentServiceKey, cfg.PaymentProviderURL, cfg.PaymentAgentToken, cfg.PaymentProviderInternalKey, cfg.AgentID, historyRepository)
+	agentService := services.NewAgentService(cfg.OpenAIAPIKey, cfg.OpenAIModel, cfg.EcommerceBaseURL, cfg.EcommerceAgentServiceKey, cfg.PaymentProviderURL, cfg.PaymentProviderInternalKey, cfg.AgentID, historyRepository)
 
 	router := gin.Default()
 	router.GET("/health", handlers.HealthHandler)

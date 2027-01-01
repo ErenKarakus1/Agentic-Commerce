@@ -14,7 +14,6 @@ type Config struct {
 	EcommerceAgentServiceKey   string
 	PaymentProviderURL         string
 	PaymentProviderInternalKey string
-	PaymentAgentToken          string
 	AgentAPIKey                string
 	AgentID                    uuid.UUID
 	DatabaseURL                string
@@ -29,7 +28,6 @@ func LoadConfig() Config {
 		EcommerceAgentServiceKey:   os.Getenv("ECOMMERCE_AGENT_SERVICE_KEY"),
 		PaymentProviderURL:         envOrDefault("PAYMENT_PROVIDER_URL", "http://localhost:8081"),
 		PaymentProviderInternalKey: os.Getenv("PAYMENT_PROVIDER_INTERNAL_KEY"),
-		PaymentAgentToken:          os.Getenv("PAYMENT_AGENT_TOKEN"),
 		AgentAPIKey:                os.Getenv("AGENT_API_KEY"),
 		AgentID:                    requiredUUID("AGENT_ID"),
 		DatabaseURL:                requiredEnv("DATABASE_URL"),

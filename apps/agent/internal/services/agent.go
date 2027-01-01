@@ -24,22 +24,20 @@ var ErrScheduledPaymentNotFound = errors.New("scheduled payment not found")
 var ErrScheduledPaymentNotCancellable = errors.New("scheduled payment can no longer be cancelled")
 
 type AgentService struct {
-	parser       llm.Parser
-	catalog      *ecommerceclient.Client
-	payments     *paymentclient.Client
-	paymentToken string
-	agentID      uuid.UUID
-	history      *repository.PurchaseHistoryRepository
+	parser   llm.Parser
+	catalog  *ecommerceclient.Client
+	payments *paymentclient.Client
+	agentID  uuid.UUID
+	history  *repository.PurchaseHistoryRepository
 }
 
-func NewAgentService(openAIKey, model, ecommerceURL, ecommerceAgentServiceKey, paymentProviderURL, paymentToken, paymentProviderInternalKey string, agentID uuid.UUID, history *repository.PurchaseHistoryRepository) *AgentService {
+func NewAgentService(openAIKey, model, ecommerceURL, ecommerceAgentServiceKey, paymentProviderURL, paymentProviderInternalKey string, agentID uuid.UUID, history *repository.PurchaseHistoryRepository) *AgentService {
 	return &AgentService{
-		parser:       llm.NewOpenAIParser(openAIKey, model),
-		catalog:      ecommerceclient.New(ecommerceURL, ecommerceAgentServiceKey),
-		payments:     paymentclient.New(paymentProviderURL, paymentProviderInternalKey),
-		paymentToken: paymentToken,
-		agentID:      agentID,
-		history:      history,
+		parser:   llm.NewOpenAIParser(openAIKey, model),
+		catalog:  ecommerceclient.New(ecommerceURL, ecommerceAgentServiceKey),
+		payments: paymentclient.New(paymentProviderURL, paymentProviderInternalKey),
+		agentID:  agentID,
+		history:  history,
 	}
 }
 
@@ -135,10 +133,7 @@ func isDefinitivePaymentRejection(err error) bool {
 }
 
 func (s *AgentService) resolvePaymentToken(requestToken string) string {
-	if requestToken = strings.TrimSpace(requestToken); requestToken != "" {
-		return requestToken
-	}
-	return strings.TrimSpace(s.paymentToken)
+	return strings.TrimSpace(requestToken)
 }
 
 func (s *AgentService) applyNaturalLanguageConstraints(ctx context.Context, req models.CreatePurchaseRequest) (models.CreatePurchaseRequest, error) {

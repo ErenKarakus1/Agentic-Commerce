@@ -85,7 +85,6 @@ services:
       ECOMMERCE_AGENT_SERVICE_KEY: ${ECOMMERCE_AGENT_SERVICE_KEY:-local-agent-commerce-key}
       PAYMENT_PROVIDER_URL: http://payment-provider:8081
       PAYMENT_PROVIDER_INTERNAL_KEY: ${PAYMENT_PROVIDER_INTERNAL_KEY:-local-provider-internal-key}
-      PAYMENT_AGENT_TOKEN: ${PAYMENT_AGENT_TOKEN:-}
     ports:
       - "8082:8082"
     depends_on:
@@ -115,7 +114,6 @@ services:
       ECOMMERCE_AGENT_SERVICE_KEY: ${ECOMMERCE_AGENT_SERVICE_KEY:-local-agent-commerce-key}
       PAYMENT_PROVIDER_URL: http://payment-provider:8081
       PAYMENT_PROVIDER_INTERNAL_KEY: ${PAYMENT_PROVIDER_INTERNAL_KEY:-local-provider-internal-key}
-      PAYMENT_AGENT_TOKEN: ${PAYMENT_AGENT_TOKEN:-}
     ports:
       - "8083:8082"
     depends_on:
