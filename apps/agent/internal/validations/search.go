@@ -59,8 +59,8 @@ func ValidateCreatePurchaseRequest(req models.CreatePurchaseRequest) error {
 		if item.ProductID == uuid.Nil {
 			return errors.New("product_id is required")
 		}
-		if item.Quantity < 1 || item.Quantity > 9999 {
-			return errors.New("quantity must be between 1 and 9999")
+		if item.Quantity < 1 {
+			return errors.New("quantity must be a positive whole number")
 		}
 		if _, exists := seen[item.ProductID]; exists {
 			return errors.New("each product may appear only once in a purchase")
@@ -91,8 +91,8 @@ func ValidateSearchCriteria(criteria models.SearchCriteria) error {
 	if criteria.Intent != "search" && criteria.Intent != "compare" && criteria.Intent != "purchase" && criteria.Intent != "schedule" {
 		return errors.New("intent must be search, compare, purchase, or schedule")
 	}
-	if criteria.Quantity < 1 || criteria.Quantity > 9999 {
-		return errors.New("quantity must be between 1 and 9999")
+	if criteria.Quantity < 1 {
+		return errors.New("quantity must be a positive whole number")
 	}
 	if criteria.ScheduledAt != nil && !criteria.ScheduledAt.After(time.Now()) {
 		return errors.New("scheduled_at must be in the future")
