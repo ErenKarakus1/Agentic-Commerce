@@ -72,9 +72,9 @@ RETURNING id, name, description, created_at`, strings.TrimSpace(req.Name), strin
 
 func (r *CatalogRepository) ListProducts(ctx context.Context, shopID uuid.UUID, query string) ([]models.Product, error) {
 	rows, err := r.pool.Query(ctx, `
-SELECT id, shop_id, name, description, price_cents, currency, stock, created_at
+SELECT id, shop_id, name, description, price_cents, currency, stock, created_at, active
 FROM products
-WHERE ($1 = '00000000-0000-0000-0000-000000000000'::uuid OR shop_id = $1)
+WHERE active AND ($1 = '00000000-0000-0000-0000-000000000000'::uuid OR shop_id = $1)
   AND ($2 = '' OR name ILIKE '%' || $2 || '%' OR description ILIKE '%' || $2 || '%')
 ORDER BY name, id`, shopID, strings.TrimSpace(query))
 	if err != nil {
@@ -85,7 +85,7 @@ ORDER BY name, id`, shopID, strings.TrimSpace(query))
 	products := make([]models.Product, 0)
 	for rows.Next() {
 		var product models.Product
-		if err := rows.Scan(&product.ID, &product.ShopID, &product.Name, &product.Description, &product.PriceCents, &product.Currency, &product.Stock, &product.CreatedAt); err != nil {
+		if err := rows.Scan(&product.ID, &product.ShopID, &product.Name, &product.Description, &product.PriceCents, &product.Currency, &product.Stock, &product.CreatedAt, &product.Active); err != nil {
 			return nil, err
 		}
 		products = append(products, product)
@@ -96,9 +96,9 @@ ORDER BY name, id`, shopID, strings.TrimSpace(query))
 func (r *CatalogRepository) GetProduct(ctx context.Context, productID uuid.UUID) (models.Product, error) {
 	var product models.Product
 	err := r.pool.QueryRow(ctx, `
-SELECT id, shop_id, name, description, price_cents, currency, stock, created_at
-FROM products WHERE id = $1`, productID).
-		Scan(&product.ID, &product.ShopID, &product.Name, &product.Description, &product.PriceCents, &product.Currency, &product.Stock, &product.CreatedAt)
+SELECT id, shop_id, name, description, price_cents, currency, stock, created_at, active
+FROM products WHERE id = $1 AND active`, productID).
+		Scan(&product.ID, &product.ShopID, &product.Name, &product.Description, &product.PriceCents, &product.Currency, &product.Stock, &product.CreatedAt, &product.Active)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return models.Product{}, ErrProductNotFound
 	}
@@ -110,9 +110,9 @@ func (r *CatalogRepository) CreateProduct(ctx context.Context, req models.Create
 	err := r.pool.QueryRow(ctx, `
 INSERT INTO products(shop_id, name, description, price_cents, currency, stock)
 SELECT id, $2, $3, $4, upper($5), $6 FROM shops WHERE id = $1
-RETURNING id, shop_id, name, description, price_cents, currency, stock, created_at`,
+RETURNING id, shop_id, name, description, price_cents, currency, stock, created_at, active`,
 		req.ShopID, strings.TrimSpace(req.Name), strings.TrimSpace(req.Description), req.PriceCents, strings.TrimSpace(req.Currency), req.Stock).
-		Scan(&product.ID, &product.ShopID, &product.Name, &product.Description, &product.PriceCents, &product.Currency, &product.Stock, &product.CreatedAt)
+		Scan(&product.ID, &product.ShopID, &product.Name, &product.Description, &product.PriceCents, &product.Currency, &product.Stock, &product.CreatedAt, &product.Active)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return models.Product{}, ErrShopNotFound
 	}
@@ -123,15 +123,26 @@ func (r *CatalogRepository) UpdateProduct(ctx context.Context, productID uuid.UU
 	var product models.Product
 	err := r.pool.QueryRow(ctx, `
 UPDATE products
-SET name = $2, description = $3, price_cents = $4, currency = upper($5), stock = $6
+SET name = $2, description = $3, price_cents = $4, currency = upper($5), stock = $6, active = COALESCE($7, active)
 WHERE id = $1
-RETURNING id, shop_id, name, description, price_cents, trim(currency), stock, created_at`,
-		productID, strings.TrimSpace(req.Name), strings.TrimSpace(req.Description), req.PriceCents, strings.TrimSpace(req.Currency), req.Stock).
-		Scan(&product.ID, &product.ShopID, &product.Name, &product.Description, &product.PriceCents, &product.Currency, &product.Stock, &product.CreatedAt)
+RETURNING id, shop_id, name, description, price_cents, trim(currency), stock, created_at, active`,
+		productID, strings.TrimSpace(req.Name), strings.TrimSpace(req.Description), req.PriceCents, strings.TrimSpace(req.Currency), req.Stock, req.Active).
+		Scan(&product.ID, &product.ShopID, &product.Name, &product.Description, &product.PriceCents, &product.Currency, &product.Stock, &product.CreatedAt, &product.Active)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return models.Product{}, ErrProductNotFound
 	}
 	return product, err
+}
+
+func (r *CatalogRepository) ArchiveProduct(ctx context.Context, productID uuid.UUID) error {
+	command, err := r.pool.Exec(ctx, `UPDATE products SET active = false WHERE id = $1`, productID)
+	if err != nil {
+		return err
+	}
+	if command.RowsAffected() == 0 {
+		return ErrProductNotFound
+	}
+	return nil
 }
 
 func (r *CatalogRepository) CreateOrder(ctx context.Context, req models.CreateOrderRequest) (models.Order, error) {
@@ -151,7 +162,7 @@ func (r *CatalogRepository) CreateOrder(ctx context.Context, req models.CreateOr
 	rows, err := tx.Query(ctx, `
 SELECT id, shop_id, name, price_cents, trim(currency), stock
 FROM products
-WHERE id = ANY($1::uuid[])
+WHERE id = ANY($1::uuid[]) AND active
 ORDER BY id
 FOR UPDATE`, lockIDs)
 	if err != nil {

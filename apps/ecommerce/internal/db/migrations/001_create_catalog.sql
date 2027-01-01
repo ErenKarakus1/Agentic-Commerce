@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS products (
     price_cents BIGINT NOT NULL CHECK (price_cents > 0),
     currency CHAR(3) NOT NULL,
     stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
+    active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

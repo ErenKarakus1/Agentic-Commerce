@@ -65,6 +65,13 @@ func (s *CatalogService) UpdateProduct(ctx context.Context, productID uuid.UUID,
 	return s.repository.UpdateProduct(ctx, productID, req)
 }
 
+func (s *CatalogService) ArchiveProduct(ctx context.Context, productID uuid.UUID) error {
+	if productID == uuid.Nil {
+		return errors.New("product id is required")
+	}
+	return s.repository.ArchiveProduct(ctx, productID)
+}
+
 func (s *CatalogService) CreateOrder(ctx context.Context, req models.CreateOrderRequest) (models.Order, error) {
 	if err := validations.ValidateCreateOrderRequest(req); err != nil {
 		return models.Order{}, err

@@ -24,9 +24,26 @@ func RegisterCatalogRoutes(router *gin.Engine, service *services.CatalogService,
 	api.GET("/products/:id", getProductHandler(service))
 	api.POST("/products", createProductHandler(service))
 	api.PUT("/products/:id", updateProductHandler(service))
+	api.DELETE("/products/:id", archiveProductHandler(service))
 	api.POST("/orders", createOrderHandler(service))
 	api.GET("/internal/orders/:id/payment-details", getOrderPaymentDetailsHandler(service, paymentServiceKey))
 	api.POST("/internal/orders/:id/payment-confirmation", confirmOrderPaymentHandler(service, paymentServiceKey))
+}
+
+func archiveProductHandler(service *services.CatalogService) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		productID, ok := parseResourceID(ctx, "product")
+		if !ok {
+			return
+		}
+		if err := service.ArchiveProduct(ctx.Request.Context(), productID); errors.Is(err, repository.ErrProductNotFound) {
+			ctx.JSON(http.StatusNotFound, gin.H{"error": "product not found"})
+		} else if err != nil {
+			internalError(ctx, err)
+		} else {
+			ctx.Status(http.StatusNoContent)
+		}
+	}
 }
 
 func updateProductHandler(service *services.CatalogService) gin.HandlerFunc {

@@ -21,6 +21,7 @@ type Product struct {
 	PriceCents  int64     `json:"price_cents"`
 	Currency    string    `json:"currency"`
 	Stock       int       `json:"stock"`
+	Active      bool      `json:"active"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
@@ -44,6 +45,7 @@ type UpdateProductRequest struct {
 	PriceCents  int64  `json:"price_cents"`
 	Currency    string `json:"currency"`
 	Stock       int    `json:"stock"`
+	Active      *bool  `json:"active,omitempty"`
 }
 
 type CreateOrderItemRequest struct {
