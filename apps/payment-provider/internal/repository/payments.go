@@ -250,7 +250,12 @@ func (r *PaymentRepository) ListScheduledPayments(ctx context.Context, agentID u
 	rows, err := r.pool.Query(ctx, `
 SELECT id, order_id, agent_id, payment_reference, amount_cents, trim(currency), status, created_at, scheduled_at
 FROM payments WHERE agent_id = $1 AND scheduled_at IS NOT NULL
-ORDER BY scheduled_at DESC, id DESC LIMIT $2`, agentID, limit)
+ORDER BY
+    CASE WHEN status IN ('scheduled', 'canceling') THEN 0 ELSE 1 END,
+    CASE WHEN status IN ('scheduled', 'canceling') THEN scheduled_at END ASC NULLS LAST,
+    scheduled_at DESC,
+    id DESC
+LIMIT $2`, agentID, limit)
 	if err != nil {
 		return nil, err
 	}
