@@ -56,6 +56,7 @@ function App() {
   const [criteriaPrompt, setCriteriaPrompt] = useState('')
   const [searchBusy, setSearchBusy] = useState(false)
   const [agentKey, setAgentKey] = useState(() => sessionStorage.getItem('agent-api-key') ?? '')
+  const [ecommerceAdminKey, setEcommerceAdminKey] = useState(() => sessionStorage.getItem('ecommerce-admin-key') ?? '')
   const [adminKey, setAdminKey] = useState(() => sessionStorage.getItem('payment-admin-key') ?? '')
   const [busyAction, setBusyAction] = useState('')
   const [notice, setNotice] = useState('')
@@ -130,6 +131,11 @@ function App() {
   function saveAdminKey(value: string) {
     setAdminKey(value)
     sessionStorage.setItem('payment-admin-key', value)
+  }
+
+  function saveEcommerceAdminKey(value: string) {
+    setEcommerceAdminKey(value)
+    sessionStorage.setItem('ecommerce-admin-key', value)
   }
 
   async function runAgentSearch(event: FormEvent) {
@@ -320,7 +326,7 @@ function App() {
           {scheduledPayments.length > 0 && <section className="schedule-list"><div className="catalog-heading"><div><div className="section-kicker">YOUR PAYMENT CALENDAR</div><h2>Coming up, or already done.</h2></div></div><div className="schedule-table">{scheduledPayments.map((payment) => <div className="schedule-row" key={payment.id}><div><b>{money(payment.amount_cents, payment.currency)}</b><small>Order {payment.order_id.slice(0, 8)}…</small></div><span>{dateLabel(payment.scheduled_at)}</span><StatusPill status={payment.status} /><code>{payment.id.slice(0, 8)}…</code></div>)}</div></section>}
         </section>}
 
-        {page === 'manage' && <ManagePage shops={shops} products={products} onRefresh={() => loadCatalog('', true)} tell={tell} />}
+        {page === 'manage' && <ManagePage shops={shops} products={products} adminKey={ecommerceAdminKey} onAdminKeyChange={saveEcommerceAdminKey} onRefresh={() => loadCatalog('', true)} tell={tell} />}
 
         {page === 'tokens' && <section className="workspace-page token-page"><div className="workspace-intro token-intro"><div><div className="eyebrow"><span /> PAYMENT PROVIDER</div><h1>Clear limits.<br /><em>Good boundaries.</em></h1><p>Issue short-lived payment access for an Agent, see what each token can spend, and revoke access whenever you need.</p></div><div className="token-doodle">$<span>SPEND<br />WITH<br />CARE</span></div></div>
           <div className="admin-key-card"><div><span className="key-shield">⌑</span><div><b>Admin access</b><small>Your key stays in this browser tab and is sent only to the Payment Provider.</small></div></div><input type="password" value={adminKey} onChange={(event) => saveAdminKey(event.target.value)} placeholder="Enter X-Payment-Admin-Key" autoComplete="off" /><button className="button button-dark" onClick={() => void loadTokens()} disabled={busyAction === 'tokens'}>{busyAction === 'tokens' ? 'Loading...' : 'Load issued tokens'}</button></div>
@@ -339,7 +345,7 @@ function ProductCard({ product, shopName, index, onAdd }: { product: Product; sh
   return <article className="product-card"><div className={`product-art product-tone-${index % 6}`}><div className="art-noise" /><div className={`product-object object-${index % 6}`}><span>{product.name.slice(0, 1)}</span></div><span className="product-edition">CM / {String(index + 1).padStart(2, '0')}</span><button className="favorite-button" disabled={product.stock < 1} aria-label={`Add ${product.name} to Agent brief`} onClick={() => onAdd(product)}>＋</button><span className="product-stock">{product.stock > 0 ? 'READY TO SHIP' : 'OUT OF STOCK'}</span></div><div className="product-details"><div className="product-shop-name">{shopName}</div><div className="product-name-row"><h3>{product.name}</h3><strong>{money(product.price_cents, product.currency)}</strong></div><div className="product-card-foot"><span>{product.stock > 0 ? `${product.stock} in stock` : 'Currently unavailable'}</span><button disabled={product.stock < 1} onClick={() => onAdd(product)}>Add to brief <b>↗</b></button></div></div></article>
 }
 
-function ManagePage({ shops, products, onRefresh, tell }: { shops: Shop[]; products: Product[]; onRefresh: () => Promise<void>; tell: (message: string) => void }) {
+function ManagePage({ shops, products, adminKey, onAdminKeyChange, onRefresh, tell }: { shops: Shop[]; products: Product[]; adminKey: string; onAdminKeyChange: (value: string) => void; onRefresh: () => Promise<void>; tell: (message: string) => void }) {
   const [shopName, setShopName] = useState('')
   const [shopDescription, setShopDescription] = useState('')
   const [product, setProduct] = useState({ id: '', shop_id: '', name: '', description: '', price: '', currency: 'USD', stock: '1' })
@@ -350,7 +356,7 @@ function ManagePage({ shops, products, onRefresh, tell }: { shops: Shop[]; produ
     event.preventDefault()
     setBusy(true)
     try {
-      await request<Shop>(`${commerce}/shops`, jsonBody({ name: shopName.trim(), description: shopDescription.trim() }))
+      await request<Shop>(`${commerce}/shops`, { ...jsonBody({ name: shopName.trim(), description: shopDescription.trim() }), headers: { 'Content-Type': 'application/json', 'X-Ecommerce-Admin-Key': adminKey } })
       setShopName('')
       setShopDescription('')
       await onRefresh()
@@ -365,7 +371,7 @@ function ManagePage({ shops, products, onRefresh, tell }: { shops: Shop[]; produ
     setBusy(true)
     const body = { ...(editing ? {} : { shop_id: product.shop_id }), name: product.name.trim(), description: product.description.trim(), price_cents: Math.round(Number(product.price) * 100), currency: product.currency.trim().toUpperCase(), stock: Number(product.stock) }
     try {
-      await request<Product>(editing ? `${commerce}/products/${product.id}` : `${commerce}/products`, { ...jsonBody(body), method: editing ? 'PUT' : 'POST' })
+      await request<Product>(editing ? `${commerce}/products/${product.id}` : `${commerce}/products`, { ...jsonBody(body), method: editing ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json', 'X-Ecommerce-Admin-Key': adminKey } })
       setProduct({ id: '', shop_id: '', name: '', description: '', price: '', currency: 'USD', stock: '1' })
       await onRefresh()
       tell(editing ? 'Product updated.' : 'Product added to the catalog.')
@@ -382,7 +388,7 @@ function ManagePage({ shops, products, onRefresh, tell }: { shops: Shop[]; produ
     if (!window.confirm(`Archive “${item.name}”? Existing order records will remain available.`)) return
     setBusy(true)
     try {
-      await request<void>(`${commerce}/products/${item.id}`, { method: 'DELETE' })
+      await request<void>(`${commerce}/products/${item.id}`, { method: 'DELETE', headers: { 'X-Ecommerce-Admin-Key': adminKey } })
       if (product.id === item.id) setProduct({ id: '', shop_id: '', name: '', description: '', price: '', currency: 'USD', stock: '1' })
       await onRefresh()
       tell('Product archived.')
@@ -394,7 +400,7 @@ function ManagePage({ shops, products, onRefresh, tell }: { shops: Shop[]; produ
     setBusy(true)
     try {
       await request<Product>(`${commerce}/products/${item.id}`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Ecommerce-Admin-Key': adminKey },
         body: JSON.stringify({ name: item.name, description: item.description, price_cents: item.price_cents, currency: item.currency, stock: item.stock, active: true }),
       })
       await onRefresh()
@@ -404,6 +410,7 @@ function ManagePage({ shops, products, onRefresh, tell }: { shops: Shop[]; produ
   }
 
   return <section className="workspace-page manage-page"><div className="workspace-intro manage-intro"><div><div className="eyebrow"><span /> SHOPKEEPER DESK</div><h1>Keep the good<br /><em>things coming.</em></h1><p>Add a new shop, keep prices and stock up to date, and retire products that have had their moment.</p></div><div className="manage-doodle">✣<span>MADE<br />HERE</span></div></div>
+    <div className="manage-access"><span className="key-shield">⌑</span><div><b>Catalog admin access</b><small>Stored for this tab only. Needed to create, edit, or archive catalog items.</small></div><input type="password" value={adminKey} onChange={(event) => onAdminKeyChange(event.target.value)} placeholder="Enter ECOMMERCE_ADMIN_KEY" autoComplete="off" /></div>
     <div className="manage-forms"><form className="manage-card shop-create-form" onSubmit={createShop}><div className="section-kicker">01 / OPEN A SHOP</div><h2>Bring a new shop in.</h2><p>A short name and a little introduction get it started.</p><label>SHOP NAME<input required maxLength={120} value={shopName} onChange={(event) => setShopName(event.target.value)} placeholder="e.g. Small Hours Studio" /></label><label>ABOUT THIS SHOP<textarea maxLength={2000} rows={3} value={shopDescription} onChange={(event) => setShopDescription(event.target.value)} placeholder="What makes this shop worth a visit?" /></label><button className="button button-dark full-button" disabled={busy}>{busy ? 'Saving...' : <>Create shop <span>↗</span></>}</button></form>
       <form className="manage-card product-form" onSubmit={saveProduct}><div className="section-kicker">02 / {editing ? 'EDIT THE DETAILS' : 'ADD A FIND'}</div><h2>{editing ? 'A little update.' : 'Put something good on the shelf.'}</h2><p>{editing ? 'Changes apply to future orders. Past order snapshots stay as they were.' : 'Give the item a name, price, and a shop to call home.'}</p>{!editing && <label>SHOP<select required value={product.shop_id} onChange={(event) => setProduct({ ...product, shop_id: event.target.value })}><option value="">Choose a shop</option>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}</select></label>}<label>PRODUCT NAME<input required maxLength={160} value={product.name} onChange={(event) => setProduct({ ...product, name: event.target.value })} placeholder="e.g. Sunday Morning Mug" /></label><label>DESCRIPTION<textarea maxLength={4000} rows={3} value={product.description} onChange={(event) => setProduct({ ...product, description: event.target.value })} placeholder="A few details about the piece..." /></label><div className="form-pair"><label>PRICE<input required type="number" min="0.01" step="0.01" value={product.price} onChange={(event) => setProduct({ ...product, price: event.target.value })} /></label><label>CURRENCY<input required maxLength={3} minLength={3} value={product.currency} onChange={(event) => setProduct({ ...product, currency: event.target.value.toUpperCase() })} /></label></div><label>AVAILABLE STOCK<input required type="number" min="0" step="1" value={product.stock} onChange={(event) => setProduct({ ...product, stock: event.target.value })} /></label><div className="manage-form-actions"><button type="submit" className="button button-dark" disabled={busy}>{busy ? 'Saving...' : editing ? 'Save changes' : 'Add product'} <span>↗</span></button>{editing && <button type="button" className="button button-outline" onClick={() => setProduct({ id: '', shop_id: '', name: '', description: '', price: '', currency: 'USD', stock: '1' })}>Cancel edit</button>}</div></form>
     </div>

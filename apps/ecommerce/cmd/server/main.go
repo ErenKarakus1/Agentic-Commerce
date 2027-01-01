@@ -29,7 +29,7 @@ func main() {
 
 	router := gin.Default()
 	router.GET("/health", handlers.HealthHandler)
-	handlers.RegisterCatalogRoutes(router, catalogService, cfg.PaymentServiceKey)
+	handlers.RegisterCatalogRoutes(router, catalogService, cfg.PaymentServiceKey, cfg.EcommerceAdminKey, cfg.AgentServiceKey)
 
 	if err := router.Run(cfg.HTTPAddress); err != nil {
 		log.Fatalf("run HTTP server: %v", err)

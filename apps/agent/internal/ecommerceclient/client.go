@@ -15,12 +15,13 @@ import (
 )
 
 type Client struct {
-	baseURL string
-	http    *http.Client
+	baseURL    string
+	serviceKey string
+	http       *http.Client
 }
 
-func New(baseURL string) *Client {
-	return &Client{baseURL: strings.TrimRight(baseURL, "/"), http: &http.Client{Timeout: 5 * time.Second}}
+func New(baseURL, serviceKey string) *Client {
+	return &Client{baseURL: strings.TrimRight(baseURL, "/"), serviceKey: serviceKey, http: &http.Client{Timeout: 5 * time.Second}}
 }
 
 func (c *Client) ListShops(ctx context.Context) ([]models.Shop, error) {
@@ -87,6 +88,7 @@ func (c *Client) postJSON(ctx context.Context, path string, body, target any) er
 		return fmt.Errorf("create ecommerce request: %w", err)
 	}
 	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-Ecommerce-Agent-Service-Key", c.serviceKey)
 	response, err := c.http.Do(request)
 	if err != nil {
 		return fmt.Errorf("call ecommerce API: %w", err)

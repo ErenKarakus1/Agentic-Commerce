@@ -31,10 +31,10 @@ type AgentService struct {
 	history      *repository.PurchaseHistoryRepository
 }
 
-func NewAgentService(openAIKey, model, ecommerceURL, paymentProviderURL, paymentToken, paymentProviderInternalKey string, agentID uuid.UUID, history *repository.PurchaseHistoryRepository) *AgentService {
+func NewAgentService(openAIKey, model, ecommerceURL, ecommerceAgentServiceKey, paymentProviderURL, paymentToken, paymentProviderInternalKey string, agentID uuid.UUID, history *repository.PurchaseHistoryRepository) *AgentService {
 	return &AgentService{
 		parser:       llm.NewOpenAIParser(openAIKey, model),
-		catalog:      ecommerceclient.New(ecommerceURL),
+		catalog:      ecommerceclient.New(ecommerceURL, ecommerceAgentServiceKey),
 		payments:     paymentclient.New(paymentProviderURL, paymentProviderInternalKey),
 		paymentToken: paymentToken,
 		agentID:      agentID,

@@ -11,6 +11,7 @@ type Config struct {
 	OpenAIAPIKey               string
 	OpenAIModel                string
 	EcommerceBaseURL           string
+	EcommerceAgentServiceKey   string
 	PaymentProviderURL         string
 	PaymentProviderInternalKey string
 	PaymentAgentToken          string
@@ -25,6 +26,7 @@ func LoadConfig() Config {
 		OpenAIAPIKey:               os.Getenv("OPENAI_API_KEY"),
 		OpenAIModel:                envOrDefault("OPENAI_MODEL", "gpt-6.1-terra"),
 		EcommerceBaseURL:           envOrDefault("ECOMMERCE_BASE_URL", "http://localhost:8080"),
+		EcommerceAgentServiceKey:   os.Getenv("ECOMMERCE_AGENT_SERVICE_KEY"),
 		PaymentProviderURL:         envOrDefault("PAYMENT_PROVIDER_URL", "http://localhost:8081"),
 		PaymentProviderInternalKey: os.Getenv("PAYMENT_PROVIDER_INTERNAL_KEY"),
 		PaymentAgentToken:          os.Getenv("PAYMENT_AGENT_TOKEN"),

@@ -16,17 +16,17 @@ import (
 	"github.com/google/uuid"
 )
 
-func RegisterCatalogRoutes(router *gin.Engine, service *services.CatalogService, paymentServiceKey string) {
+func RegisterCatalogRoutes(router *gin.Engine, service *services.CatalogService, paymentServiceKey, ecommerceAdminKey, agentServiceKey string) {
 	api := router.Group("/api/v1")
 	api.GET("/shops", listShopsHandler(service))
 	api.GET("/shops/:id", getShopHandler(service))
-	api.POST("/shops", createShopHandler(service))
+	api.POST("/shops", createShopHandler(service, ecommerceAdminKey))
 	api.GET("/products", listProductsHandler(service))
 	api.GET("/products/:id", getProductHandler(service))
-	api.POST("/products", createProductHandler(service))
-	api.PUT("/products/:id", updateProductHandler(service))
-	api.DELETE("/products/:id", archiveProductHandler(service))
-	api.POST("/orders", createOrderHandler(service))
+	api.POST("/products", createProductHandler(service, ecommerceAdminKey))
+	api.PUT("/products/:id", updateProductHandler(service, ecommerceAdminKey))
+	api.DELETE("/products/:id", archiveProductHandler(service, ecommerceAdminKey))
+	api.POST("/orders", createOrderHandler(service, agentServiceKey))
 	api.GET("/orders/:id", getOrderHandler(service))
 	api.GET("/internal/orders/:id/payment-details", getOrderPaymentDetailsHandler(service, paymentServiceKey))
 	api.POST("/internal/orders/:id/payment-confirmation", confirmOrderPaymentHandler(service, paymentServiceKey))
@@ -52,8 +52,11 @@ func getOrderHandler(service *services.CatalogService) gin.HandlerFunc {
 	}
 }
 
-func archiveProductHandler(service *services.CatalogService) gin.HandlerFunc {
+func archiveProductHandler(service *services.CatalogService, adminKey string) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
+		if !requireServiceKey(ctx, "X-Ecommerce-Admin-Key", adminKey, "catalog administration is not configured") {
+			return
+		}
 		productID, ok := parseResourceID(ctx, "product")
 		if !ok {
 			return
@@ -68,8 +71,11 @@ func archiveProductHandler(service *services.CatalogService) gin.HandlerFunc {
 	}
 }
 
-func updateProductHandler(service *services.CatalogService) gin.HandlerFunc {
+func updateProductHandler(service *services.CatalogService, adminKey string) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
+		if !requireServiceKey(ctx, "X-Ecommerce-Admin-Key", adminKey, "catalog administration is not configured") {
+			return
+		}
 		productID, ok := parseResourceID(ctx, "product")
 		if !ok {
 			return
@@ -225,8 +231,11 @@ func listShopsHandler(service *services.CatalogService) gin.HandlerFunc {
 	}
 }
 
-func createShopHandler(service *services.CatalogService) gin.HandlerFunc {
+func createShopHandler(service *services.CatalogService, adminKey string) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
+		if !requireServiceKey(ctx, "X-Ecommerce-Admin-Key", adminKey, "catalog administration is not configured") {
+			return
+		}
 		var req models.CreateShopRequest
 		if err := ctx.ShouldBindJSON(&req); err != nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
@@ -246,7 +255,10 @@ func listProductsHandler(service *services.CatalogService) gin.HandlerFunc {
 		includeArchived := false
 		if value := ctx.Query("include_archived"); value != "" {
 			parsed, err := strconv.ParseBool(value)
-			if err != nil { ctx.JSON(http.StatusBadRequest, gin.H{"error": "include_archived must be a boolean"}); return }
+			if err != nil {
+				ctx.JSON(http.StatusBadRequest, gin.H{"error": "include_archived must be a boolean"})
+				return
+			}
 			includeArchived = parsed
 		}
 		shopID := uuid.Nil
@@ -267,8 +279,11 @@ func listProductsHandler(service *services.CatalogService) gin.HandlerFunc {
 	}
 }
 
-func createProductHandler(service *services.CatalogService) gin.HandlerFunc {
+func createProductHandler(service *services.CatalogService, adminKey string) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
+		if !requireServiceKey(ctx, "X-Ecommerce-Admin-Key", adminKey, "catalog administration is not configured") {
+			return
+		}
 		var req models.CreateProductRequest
 		if err := ctx.ShouldBindJSON(&req); err != nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
@@ -287,8 +302,11 @@ func createProductHandler(service *services.CatalogService) gin.HandlerFunc {
 	}
 }
 
-func createOrderHandler(service *services.CatalogService) gin.HandlerFunc {
+func createOrderHandler(service *services.CatalogService, agentServiceKey string) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
+		if !requireServiceKey(ctx, "X-Ecommerce-Agent-Service-Key", agentServiceKey, "Agent order creation is not configured") {
+			return
+		}
 		var req models.CreateOrderRequest
 		if err := ctx.ShouldBindJSON(&req); err != nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
@@ -319,6 +337,18 @@ func createOrderHandler(service *services.CatalogService) gin.HandlerFunc {
 		}
 		ctx.JSON(http.StatusCreated, order)
 	}
+}
+
+func requireServiceKey(ctx *gin.Context, header, expected, unavailableMessage string) bool {
+	if expected == "" {
+		ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": unavailableMessage})
+		return false
+	}
+	if subtle.ConstantTimeCompare([]byte(ctx.GetHeader(header)), []byte(expected)) != 1 {
+		ctx.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return false
+	}
+	return true
 }
 
 func internalError(ctx *gin.Context, err error) {

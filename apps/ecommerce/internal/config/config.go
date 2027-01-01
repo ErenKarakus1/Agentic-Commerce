@@ -11,6 +11,8 @@ type Config struct {
 	DatabaseURL       string
 	HTTPAddress       string
 	PaymentServiceKey string
+	EcommerceAdminKey string
+	AgentServiceKey   string
 }
 
 func LoadConfig() Config {
@@ -20,6 +22,8 @@ func LoadConfig() Config {
 		DatabaseURL:       requiredEnv("DATABASE_URL"),
 		HTTPAddress:       envOrDefault("HTTP_ADDR", ":8080"),
 		PaymentServiceKey: os.Getenv("PAYMENT_SERVICE_KEY"),
+		EcommerceAdminKey: os.Getenv("ECOMMERCE_ADMIN_KEY"),
+		AgentServiceKey:   os.Getenv("ECOMMERCE_AGENT_SERVICE_KEY"),
 	}
 }
 
