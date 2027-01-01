@@ -1,13 +1,13 @@
 CREATE TABLE IF NOT EXISTS shops (
-    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 120),
     description TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS products (
-    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    shop_id BIGINT NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    shop_id UUID NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
     name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 160),
     description TEXT NOT NULL DEFAULT '',
     price_cents BIGINT NOT NULL CHECK (price_cents > 0),

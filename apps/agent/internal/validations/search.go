@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/models"
+	"github.com/google/uuid"
 )
 
 func ValidateSearchRequest(req models.SearchRequest) error {
@@ -19,16 +20,19 @@ func ValidateSearchRequest(req models.SearchRequest) error {
 }
 
 func ValidateCreatePurchaseRequest(req models.CreatePurchaseRequest) error {
+	if req.MaxTotalCents != nil && *req.MaxTotalCents <= 0 {
+		return errors.New("max_total_cents must be positive")
+	}
 	if len(req.Items) == 0 {
 		return errors.New("purchase must contain at least one item")
 	}
 	if len(req.Items) > 50 {
 		return errors.New("purchase cannot contain more than 50 items")
 	}
-	seen := make(map[int64]struct{}, len(req.Items))
+	seen := make(map[uuid.UUID]struct{}, len(req.Items))
 	for _, item := range req.Items {
-		if item.ProductID <= 0 {
-			return errors.New("product_id must be positive")
+		if item.ProductID == uuid.Nil {
+			return errors.New("product_id is required")
 		}
 		if item.Quantity < 1 || item.Quantity > 99 {
 			return errors.New("quantity must be between 1 and 99")
@@ -42,7 +46,7 @@ func ValidateCreatePurchaseRequest(req models.CreatePurchaseRequest) error {
 }
 
 func ValidateCreateScheduledPurchaseRequest(req models.CreateScheduledPurchaseRequest) error {
-	if err := ValidateCreatePurchaseRequest(models.CreatePurchaseRequest{Items: req.Items}); err != nil {
+	if err := ValidateCreatePurchaseRequest(models.CreatePurchaseRequest{Items: req.Items, MaxTotalCents: req.MaxTotalCents}); err != nil {
 		return err
 	}
 	now := time.Now()
@@ -82,6 +86,9 @@ func ValidateSearchCriteria(criteria models.SearchCriteria) error {
 	}
 	if criteria.MaxPriceCents != nil && *criteria.MaxPriceCents < 0 {
 		return errors.New("max_price_cents cannot be negative")
+	}
+	if criteria.MaxTotalCents != nil && *criteria.MaxTotalCents < 0 {
+		return errors.New("max_total_cents cannot be negative")
 	}
 	if criteria.MinPriceCents != nil && criteria.MaxPriceCents != nil && *criteria.MinPriceCents > *criteria.MaxPriceCents {
 		return errors.New("minimum price cannot exceed maximum price")

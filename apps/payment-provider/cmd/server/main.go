@@ -31,8 +31,8 @@ func main() {
 		log.Fatalf("run database migrations: %v", err)
 	}
 
-	tokenService := services.NewTokenService(tokenStore)
 	paymentRepository := repository.NewPaymentRepository(pool)
+	tokenService := services.NewTokenService(tokenStore, paymentRepository)
 	paymentService := services.NewPaymentService(tokenStore, paymentRepository, cfg.EcommerceBaseURL, cfg.EcommercePaymentServiceKey)
 	router := gin.Default()
 	router.GET("/health", handlers.HealthHandler)

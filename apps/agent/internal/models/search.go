@@ -1,6 +1,9 @@
 package models
 
-import "time"
+import (
+	"github.com/google/uuid"
+	"time"
+)
 
 type SearchRequest struct {
 	Request string `json:"request"`
@@ -11,6 +14,7 @@ type SearchCriteria struct {
 	SearchTerms   []string `json:"search_terms"`
 	MinPriceCents *int64   `json:"min_price_cents"`
 	MaxPriceCents *int64   `json:"max_price_cents"`
+	MaxTotalCents *int64   `json:"max_total_cents"`
 	Currency      *string  `json:"currency"`
 	ShopName      *string  `json:"shop_name"`
 	InStockOnly   bool     `json:"in_stock_only"`
@@ -18,18 +22,18 @@ type SearchCriteria struct {
 }
 
 type Product struct {
-	ID          int64  `json:"id"`
-	ShopID      int64  `json:"shop_id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	PriceCents  int64  `json:"price_cents"`
-	Currency    string `json:"currency"`
-	Stock       int    `json:"stock"`
+	ID          uuid.UUID `json:"id"`
+	ShopID      uuid.UUID `json:"shop_id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	PriceCents  int64     `json:"price_cents"`
+	Currency    string    `json:"currency"`
+	Stock       int       `json:"stock"`
 }
 
 type Shop struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
 }
 
 type MatchedProduct struct {
@@ -44,30 +48,32 @@ type SearchResponse struct {
 }
 
 type CreatePurchaseItemRequest struct {
-	ProductID int64 `json:"product_id"`
-	Quantity  int   `json:"quantity"`
+	ProductID uuid.UUID `json:"product_id"`
+	Quantity  int       `json:"quantity"`
 }
 
 type CreatePurchaseRequest struct {
-	Items []CreatePurchaseItemRequest `json:"items"`
+	Items         []CreatePurchaseItemRequest `json:"items"`
+	MaxTotalCents *int64                      `json:"max_total_cents,omitempty"`
 }
 
 type CreateScheduledPurchaseRequest struct {
-	Items       []CreatePurchaseItemRequest `json:"items"`
-	ScheduledAt time.Time                   `json:"scheduled_at"`
+	Items         []CreatePurchaseItemRequest `json:"items"`
+	MaxTotalCents *int64                      `json:"max_total_cents,omitempty"`
+	ScheduledAt   time.Time                   `json:"scheduled_at"`
 }
 
 type OrderItem struct {
-	ProductID      int64  `json:"product_id"`
-	ShopID         int64  `json:"shop_id"`
-	ProductName    string `json:"product_name"`
-	UnitPriceCents int64  `json:"unit_price_cents"`
-	Quantity       int    `json:"quantity"`
-	SubtotalCents  int64  `json:"subtotal_cents"`
+	ProductID      uuid.UUID `json:"product_id"`
+	ShopID         uuid.UUID `json:"shop_id"`
+	ProductName    string    `json:"product_name"`
+	UnitPriceCents int64     `json:"unit_price_cents"`
+	Quantity       int       `json:"quantity"`
+	SubtotalCents  int64     `json:"subtotal_cents"`
 }
 
 type Order struct {
-	ID         int64       `json:"id"`
+	ID         uuid.UUID   `json:"id"`
 	Status     string      `json:"status"`
 	Currency   string      `json:"currency"`
 	TotalCents int64       `json:"total_cents"`
@@ -76,10 +82,10 @@ type Order struct {
 }
 
 type Payment struct {
-	ID               int64      `json:"id"`
-	OrderID          int64      `json:"order_id"`
-	AgentID          string     `json:"agent_id"`
-	PaymentReference string     `json:"payment_reference"`
+	ID               uuid.UUID  `json:"id"`
+	OrderID          uuid.UUID  `json:"order_id"`
+	AgentID          uuid.UUID  `json:"agent_id"`
+	PaymentReference uuid.UUID  `json:"payment_reference"`
 	AmountCents      int64      `json:"amount_cents"`
 	Currency         string     `json:"currency"`
 	Status           string     `json:"status"`
@@ -93,8 +99,8 @@ type PurchaseResponse struct {
 }
 
 type PurchaseHistoryEntry struct {
-	OrderID          int64       `json:"order_id"`
-	PaymentReference string      `json:"payment_reference"`
+	OrderID          uuid.UUID   `json:"order_id"`
+	PaymentReference uuid.UUID   `json:"payment_reference"`
 	TotalCents       int64       `json:"total_cents"`
 	Currency         string      `json:"currency"`
 	Items            []OrderItem `json:"items"`

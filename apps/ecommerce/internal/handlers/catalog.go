@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/models"
@@ -13,6 +12,7 @@ import (
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/services"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/validations"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 func RegisterCatalogRoutes(router *gin.Engine, service *services.CatalogService, paymentServiceKey string) {
@@ -38,8 +38,8 @@ func getOrderPaymentDetailsHandler(service *services.CatalogService, paymentServ
 			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 			return
 		}
-		orderID, err := strconv.ParseInt(ctx.Param("id"), 10, 64)
-		if err != nil || orderID <= 0 {
+		orderID, err := uuid.Parse(ctx.Param("id"))
+		if err != nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid order id"})
 			return
 		}
@@ -94,11 +94,11 @@ func getProductHandler(service *services.CatalogService) gin.HandlerFunc {
 	}
 }
 
-func parseResourceID(ctx *gin.Context, resource string) (int64, bool) {
-	id, err := strconv.ParseInt(ctx.Param("id"), 10, 64)
-	if err != nil || id <= 0 {
+func parseResourceID(ctx *gin.Context, resource string) (uuid.UUID, bool) {
+	id, err := uuid.Parse(ctx.Param("id"))
+	if err != nil {
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid " + resource + " id"})
-		return 0, false
+		return uuid.Nil, false
 	}
 	return id, true
 }
@@ -115,8 +115,8 @@ func confirmOrderPaymentHandler(service *services.CatalogService, paymentService
 			return
 		}
 
-		orderID, err := strconv.ParseInt(ctx.Param("id"), 10, 64)
-		if err != nil || orderID <= 0 {
+		orderID, err := uuid.Parse(ctx.Param("id"))
+		if err != nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid order id"})
 			return
 		}
@@ -125,7 +125,6 @@ func confirmOrderPaymentHandler(service *services.CatalogService, paymentService
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
 			return
 		}
-		req.PaymentReference = strings.TrimSpace(req.PaymentReference)
 		req.Currency = strings.ToUpper(strings.TrimSpace(req.Currency))
 		if err := validations.ValidatePaymentConfirmationRequest(req); err != nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -180,11 +179,11 @@ func createShopHandler(service *services.CatalogService) gin.HandlerFunc {
 
 func listProductsHandler(service *services.CatalogService) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
-		shopID := int64(0)
+		shopID := uuid.Nil
 		if value := ctx.Query("shop_id"); value != "" {
-			parsed, err := strconv.ParseInt(value, 10, 64)
-			if err != nil || parsed <= 0 {
-				ctx.JSON(http.StatusBadRequest, gin.H{"error": "shop_id must be a positive integer"})
+			parsed, err := uuid.Parse(value)
+			if err != nil {
+				ctx.JSON(http.StatusBadRequest, gin.H{"error": "shop_id must be a UUID"})
 				return
 			}
 			shopID = parsed
@@ -239,6 +238,8 @@ func createOrderHandler(service *services.CatalogService) gin.HandlerFunc {
 				ctx.JSON(http.StatusConflict, gin.H{"error": "one or more products do not have enough stock"})
 			case errors.Is(err, repository.ErrMixedCurrency):
 				ctx.JSON(http.StatusBadRequest, gin.H{"error": "all products in an order must use the same currency"})
+			case errors.Is(err, repository.ErrOrderBudgetExceeded):
+				ctx.JSON(http.StatusConflict, gin.H{"error": "order total exceeds max_total_cents"})
 			default:
 				internalError(ctx, err)
 			}

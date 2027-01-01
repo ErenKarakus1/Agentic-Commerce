@@ -2,9 +2,9 @@ package validations
 
 import (
 	"errors"
-	"strings"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/models"
+	"github.com/google/uuid"
 )
 
 const (
@@ -13,8 +13,8 @@ const (
 )
 
 func ValidateCreateAgentTokenRequest(req models.CreateAgentTokenRequest) error {
-	if strings.TrimSpace(req.AgentID) == "" || len([]rune(req.AgentID)) > 128 {
-		return errors.New("agent_id is required and must be at most 128 characters")
+	if req.AgentID == uuid.Nil {
+		return errors.New("agent_id must be a UUID")
 	}
 	if req.MaxTotalCents <= 0 || req.MaxTotalCents > MaxSafeCents {
 		return errors.New("max_total_cents is outside the supported range")

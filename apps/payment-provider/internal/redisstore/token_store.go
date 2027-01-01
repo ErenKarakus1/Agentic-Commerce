@@ -60,6 +60,10 @@ func (s *TokenStore) CreateAgentToken(ctx context.Context, tokenHash string, rec
 	return nil
 }
 
+func (s *TokenStore) RevokeAgentToken(ctx context.Context, tokenHash string) error {
+	return s.client.Del(ctx, "payment:agent-token:"+tokenHash).Err()
+}
+
 func (s *TokenStore) ReservePayment(ctx context.Context, tokenHash string, amountCents int64) (models.AgentTokenRecord, error) {
 	result, err := reservePaymentScript.Run(ctx, s.client, []string{"payment:agent-token:" + tokenHash}, strconv.FormatInt(amountCents, 10)).Slice()
 	if err != nil {

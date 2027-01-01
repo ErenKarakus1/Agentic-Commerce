@@ -1,6 +1,7 @@
 package config
 
 import (
+	"github.com/google/uuid"
 	"log"
 	"os"
 )
@@ -13,7 +14,7 @@ type Config struct {
 	PaymentProviderURL string
 	PaymentAgentToken  string
 	AgentAPIKey        string
-	AgentID            string
+	AgentID            uuid.UUID
 	DatabaseURL        string
 }
 
@@ -26,9 +27,18 @@ func LoadConfig() Config {
 		PaymentProviderURL: envOrDefault("PAYMENT_PROVIDER_URL", "http://localhost:8081"),
 		PaymentAgentToken:  os.Getenv("PAYMENT_AGENT_TOKEN"),
 		AgentAPIKey:        os.Getenv("AGENT_API_KEY"),
-		AgentID:            requiredEnv("AGENT_ID"),
+		AgentID:            requiredUUID("AGENT_ID"),
 		DatabaseURL:        requiredEnv("DATABASE_URL"),
 	}
+}
+
+func requiredUUID(key string) uuid.UUID {
+	value := requiredEnv(key)
+	id, err := uuid.Parse(value)
+	if err != nil || id == uuid.Nil {
+		log.Fatalf("%s must be a non-zero UUID", key)
+	}
+	return id
 }
 
 func requiredEnv(key string) string {

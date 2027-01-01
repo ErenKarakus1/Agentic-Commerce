@@ -1,5 +1,5 @@
 CREATE TABLE IF NOT EXISTS orders (
-    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     status TEXT NOT NULL DEFAULT 'pending_payment'
         CHECK (status IN ('pending_payment', 'paid', 'payment_failed', 'cancelled', 'expired')),
     currency CHAR(3) NOT NULL,
@@ -9,10 +9,10 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 
 CREATE TABLE IF NOT EXISTS order_items (
-    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    order_id BIGINT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-    product_id BIGINT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
-    shop_id BIGINT NOT NULL REFERENCES shops(id) ON DELETE RESTRICT,
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    product_id UUID NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+    shop_id UUID NOT NULL REFERENCES shops(id) ON DELETE RESTRICT,
     product_name TEXT NOT NULL,
     unit_price_cents BIGINT NOT NULL CHECK (unit_price_cents > 0),
     quantity INTEGER NOT NULL CHECK (quantity > 0),

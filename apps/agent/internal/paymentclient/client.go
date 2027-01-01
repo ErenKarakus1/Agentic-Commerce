@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/models"
+	"github.com/google/uuid"
 )
 
 type Client struct {
@@ -23,9 +24,9 @@ func New(baseURL string) *Client {
 
 func (c *Client) CreatePayment(ctx context.Context, token string, order models.Order) (models.Payment, error) {
 	body := struct {
-		OrderID     int64  `json:"order_id"`
-		AmountCents int64  `json:"amount_cents"`
-		Currency    string `json:"currency"`
+		OrderID     uuid.UUID `json:"order_id"`
+		AmountCents int64     `json:"amount_cents"`
+		Currency    string    `json:"currency"`
 	}{OrderID: order.ID, AmountCents: order.TotalCents, Currency: order.Currency}
 	encoded, err := json.Marshal(body)
 	if err != nil {
@@ -54,7 +55,7 @@ func (c *Client) CreatePayment(ctx context.Context, token string, order models.O
 
 func (c *Client) CreateScheduledPayment(ctx context.Context, token string, order models.Order, scheduledAt time.Time) (models.Payment, error) {
 	body := struct {
-		OrderID     int64     `json:"order_id"`
+		OrderID     uuid.UUID `json:"order_id"`
 		AmountCents int64     `json:"amount_cents"`
 		Currency    string    `json:"currency"`
 		ScheduledAt time.Time `json:"scheduled_at"`

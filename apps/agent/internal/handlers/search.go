@@ -11,6 +11,7 @@ import (
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/services"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/validations"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 func RegisterRoutes(router *gin.Engine, service *services.AgentService, agentAPIKey string) {
@@ -49,7 +50,7 @@ func scheduledPurchaseHandler(service *services.AgentService, agentAPIKey string
 				ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "agent identity is not configured"})
 				return
 			}
-			if scheduled.Order.ID != 0 {
+			if scheduled.Order.ID != uuid.Nil {
 				log.Printf("scheduled payment for order %d failed: %v", scheduled.Order.ID, err)
 				ctx.JSON(http.StatusBadGateway, gin.H{"error": "could not schedule payment", "order": scheduled.Order})
 				return
@@ -97,7 +98,7 @@ func purchaseHandler(service *services.AgentService, agentAPIKey string) gin.Han
 				ctx.JSON(http.StatusCreated, purchase)
 				return
 			}
-			if purchase.Order.ID != 0 {
+			if purchase.Order.ID != uuid.Nil {
 				log.Printf("agent payment attempt for order %d failed: %v", purchase.Order.ID, err)
 				ctx.JSON(http.StatusBadGateway, gin.H{"error": "payment attempt failed", "order": purchase.Order})
 				return

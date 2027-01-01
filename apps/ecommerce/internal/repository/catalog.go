@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/models"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -21,6 +22,7 @@ var ErrOrderNotFound = errors.New("order not found")
 var ErrOrderNotPayable = errors.New("order is not awaiting payment")
 var ErrPaymentAmountMismatch = errors.New("payment amount does not match order total")
 var ErrPaymentReferenceConflict = errors.New("payment reference is already associated with another order")
+var ErrOrderBudgetExceeded = errors.New("order total exceeds requested budget")
 
 type CatalogRepository struct{ pool *pgxpool.Pool }
 
@@ -46,7 +48,7 @@ func (r *CatalogRepository) ListShops(ctx context.Context) ([]models.Shop, error
 	return shops, rows.Err()
 }
 
-func (r *CatalogRepository) GetShop(ctx context.Context, shopID int64) (models.Shop, error) {
+func (r *CatalogRepository) GetShop(ctx context.Context, shopID uuid.UUID) (models.Shop, error) {
 	var shop models.Shop
 	err := r.pool.QueryRow(ctx, `
 SELECT id, name, description, created_at
@@ -67,11 +69,11 @@ RETURNING id, name, description, created_at`, strings.TrimSpace(req.Name), strin
 	return shop, err
 }
 
-func (r *CatalogRepository) ListProducts(ctx context.Context, shopID int64, query string) ([]models.Product, error) {
+func (r *CatalogRepository) ListProducts(ctx context.Context, shopID uuid.UUID, query string) ([]models.Product, error) {
 	rows, err := r.pool.Query(ctx, `
 SELECT id, shop_id, name, description, price_cents, currency, stock, created_at
 FROM products
-WHERE ($1 = 0 OR shop_id = $1)
+WHERE ($1 = '00000000-0000-0000-0000-000000000000'::uuid OR shop_id = $1)
   AND ($2 = '' OR name ILIKE '%' || $2 || '%' OR description ILIKE '%' || $2 || '%')
 ORDER BY name, id`, shopID, strings.TrimSpace(query))
 	if err != nil {
@@ -90,7 +92,7 @@ ORDER BY name, id`, shopID, strings.TrimSpace(query))
 	return products, rows.Err()
 }
 
-func (r *CatalogRepository) GetProduct(ctx context.Context, productID int64) (models.Product, error) {
+func (r *CatalogRepository) GetProduct(ctx context.Context, productID uuid.UUID) (models.Product, error) {
 	var product models.Product
 	err := r.pool.QueryRow(ctx, `
 SELECT id, shop_id, name, description, price_cents, currency, stock, created_at
@@ -123,28 +125,29 @@ func (r *CatalogRepository) CreateOrder(ctx context.Context, req models.CreateOr
 	}
 	defer tx.Rollback(ctx)
 
-	productIDs := make([]int64, 0, len(req.Items))
+	productIDs := make([]uuid.UUID, 0, len(req.Items))
 	for _, item := range req.Items {
 		productIDs = append(productIDs, item.ProductID)
 	}
-	lockIDs := append([]int64(nil), productIDs...)
-	sort.Slice(lockIDs, func(i, j int) bool { return lockIDs[i] < lockIDs[j] })
+	lockIDs := append([]uuid.UUID(nil), productIDs...)
+	sort.Slice(lockIDs, func(i, j int) bool { return lockIDs[i].String() < lockIDs[j].String() })
 
 	rows, err := tx.Query(ctx, `
 SELECT id, shop_id, name, price_cents, trim(currency), stock
 FROM products
-WHERE id = ANY($1::bigint[])
+WHERE id = ANY($1::uuid[])
 ORDER BY id
 FOR UPDATE`, lockIDs)
 	if err != nil {
 		return models.Order{}, err
 	}
 	type lockedProduct struct {
-		id, shopID, priceCents int64
-		name, currency         string
-		stock                  int
+		id, shopID     uuid.UUID
+		priceCents     int64
+		name, currency string
+		stock          int
 	}
-	locked := make(map[int64]lockedProduct, len(req.Items))
+	locked := make(map[uuid.UUID]lockedProduct, len(req.Items))
 	for rows.Next() {
 		var product lockedProduct
 		if err := rows.Scan(&product.id, &product.shopID, &product.name, &product.priceCents, &product.currency, &product.stock); err != nil {
@@ -186,6 +189,9 @@ FOR UPDATE`, lockIDs)
 			UnitPriceCents: product.priceCents, Quantity: requested.Quantity, SubtotalCents: subtotal,
 		})
 	}
+	if req.MaxTotalCents != nil && total > *req.MaxTotalCents {
+		return models.Order{}, ErrOrderBudgetExceeded
+	}
 
 	var order models.Order
 	err = tx.QueryRow(ctx, `
@@ -215,17 +221,18 @@ VALUES ($1, $2, $3, $4, $5, $6)`, order.ID, item.ProductID, item.ShopID, item.Pr
 	return order, nil
 }
 
-func (r *CatalogRepository) ConfirmOrderPayment(ctx context.Context, orderID int64, req models.PaymentConfirmationRequest) error {
+func (r *CatalogRepository) ConfirmOrderPayment(ctx context.Context, orderID uuid.UUID, req models.PaymentConfirmationRequest) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
 
-	var status, currency, existingReference string
+	var status, currency string
+	var existingReference *uuid.UUID
 	var totalCents int64
 	err = tx.QueryRow(ctx, `
-SELECT status, trim(currency), total_cents, COALESCE(payment_reference, '')
+SELECT status, trim(currency), total_cents, payment_reference
 FROM orders
 WHERE id = $1
 FOR UPDATE`, orderID).Scan(&status, &currency, &totalCents, &existingReference)
@@ -236,13 +243,13 @@ FOR UPDATE`, orderID).Scan(&status, &currency, &totalCents, &existingReference)
 		return err
 	}
 
-	reference := strings.TrimSpace(req.PaymentReference)
+	reference := req.PaymentReference
 	paidCurrency := strings.ToUpper(strings.TrimSpace(req.Currency))
 	if req.AmountCents != totalCents || paidCurrency != currency {
 		return ErrPaymentAmountMismatch
 	}
 	if status == "paid" {
-		if existingReference == reference {
+		if existingReference != nil && *existingReference == reference {
 			return nil
 		}
 		return ErrOrderNotPayable
@@ -265,7 +272,7 @@ WHERE id = $1`, orderID, reference)
 	return tx.Commit(ctx)
 }
 
-func (r *CatalogRepository) GetOrderPaymentDetails(ctx context.Context, orderID int64) (models.OrderPaymentDetails, error) {
+func (r *CatalogRepository) GetOrderPaymentDetails(ctx context.Context, orderID uuid.UUID) (models.OrderPaymentDetails, error) {
 	var details models.OrderPaymentDetails
 	err := r.pool.QueryRow(ctx, `
 SELECT id, status, total_cents, trim(currency)

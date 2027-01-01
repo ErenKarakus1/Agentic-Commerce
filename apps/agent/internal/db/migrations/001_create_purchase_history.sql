@@ -1,8 +1,8 @@
 CREATE TABLE IF NOT EXISTS agent_purchase_history (
-    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    agent_id TEXT NOT NULL,
-    order_id BIGINT NOT NULL,
-    payment_reference TEXT NOT NULL,
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    agent_id UUID NOT NULL,
+    order_id UUID NOT NULL,
+    payment_reference UUID NOT NULL,
     total_cents BIGINT NOT NULL CHECK (total_cents > 0),
     currency CHAR(3) NOT NULL,
     items JSONB NOT NULL,

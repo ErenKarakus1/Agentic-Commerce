@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/models"
+	"github.com/google/uuid"
 )
 
 func ValidateCreateShopRequest(req models.CreateShopRequest) error {
@@ -23,8 +24,8 @@ func ValidateCreateShopRequest(req models.CreateShopRequest) error {
 }
 
 func ValidateCreateProductRequest(req models.CreateProductRequest) error {
-	if req.ShopID <= 0 {
-		return errors.New("shop_id must be a positive integer")
+	if req.ShopID == uuid.Nil {
+		return errors.New("shop_id is required")
 	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
@@ -49,16 +50,19 @@ func ValidateCreateProductRequest(req models.CreateProductRequest) error {
 }
 
 func ValidateCreateOrderRequest(req models.CreateOrderRequest) error {
+	if req.MaxTotalCents != nil && *req.MaxTotalCents <= 0 {
+		return errors.New("max_total_cents must be positive")
+	}
 	if len(req.Items) == 0 {
 		return errors.New("order must contain at least one item")
 	}
 	if len(req.Items) > 50 {
 		return errors.New("order cannot contain more than 50 items")
 	}
-	seen := make(map[int64]struct{}, len(req.Items))
+	seen := make(map[uuid.UUID]struct{}, len(req.Items))
 	for _, item := range req.Items {
-		if item.ProductID <= 0 {
-			return errors.New("product_id must be a positive integer")
+		if item.ProductID == uuid.Nil {
+			return errors.New("product_id is required")
 		}
 		if item.Quantity < 1 || item.Quantity > 99 {
 			return errors.New("quantity must be between 1 and 99")
@@ -72,8 +76,8 @@ func ValidateCreateOrderRequest(req models.CreateOrderRequest) error {
 }
 
 func ValidatePaymentConfirmationRequest(req models.PaymentConfirmationRequest) error {
-	if strings.TrimSpace(req.PaymentReference) == "" || len([]rune(req.PaymentReference)) > 128 {
-		return errors.New("payment_reference is required and must be at most 128 characters")
+	if req.PaymentReference == uuid.Nil {
+		return errors.New("payment_reference is required")
 	}
 	if req.AmountCents <= 0 {
 		return errors.New("amount_cents must be positive")

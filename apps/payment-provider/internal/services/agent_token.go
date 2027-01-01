@@ -7,18 +7,22 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/models"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/redisstore"
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/repository"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/validations"
+	"github.com/google/uuid"
 )
 
-type TokenService struct{ store *redisstore.TokenStore }
+type TokenService struct {
+	store *redisstore.TokenStore
+	repo  *repository.PaymentRepository
+}
 
-func NewTokenService(store *redisstore.TokenStore) *TokenService {
-	return &TokenService{store: store}
+func NewTokenService(store *redisstore.TokenStore, repo *repository.PaymentRepository) *TokenService {
+	return &TokenService{store: store, repo: repo}
 }
 
 func (s *TokenService) CreateAgentToken(ctx context.Context, req models.CreateAgentTokenRequest) (models.CreateAgentTokenResponse, error) {
@@ -36,20 +40,36 @@ func (s *TokenService) CreateAgentToken(ctx context.Context, req models.CreateAg
 		hash := sha256.Sum256([]byte(secret))
 		expiresAt := time.Now().UTC().Add(ttl)
 		record := models.AgentTokenRecord{
-			AgentID: strings.TrimSpace(req.AgentID), MaxTotalCents: req.MaxTotalCents,
+			ID: uuid.New(), AgentID: req.AgentID, IssuedAt: time.Now().UTC(), MaxTotalCents: req.MaxTotalCents,
 			MaxPaymentCents: req.MaxPaymentCents, SpentCents: 0, ExpiresAt: expiresAt,
+		}
+		if err := s.repo.CreateAgentToken(ctx, record, hex.EncodeToString(hash[:])); err != nil {
+			return models.CreateAgentTokenResponse{}, err
 		}
 		err := s.store.CreateAgentToken(ctx, hex.EncodeToString(hash[:]), record, ttl)
 		if errors.Is(err, redisstore.ErrTokenCollision) {
 			continue
 		}
 		if err != nil {
+			_, _ = s.repo.RevokeAgentToken(ctx, record.ID)
 			return models.CreateAgentTokenResponse{}, err
 		}
 		return models.CreateAgentTokenResponse{
-			Token: secret, AgentID: record.AgentID, MaxTotalCents: record.MaxTotalCents,
+			Token: secret, ID: record.ID, AgentID: record.AgentID, MaxTotalCents: record.MaxTotalCents,
 			MaxPaymentCents: record.MaxPaymentCents, ExpiresAt: record.ExpiresAt,
 		}, nil
 	}
 	return models.CreateAgentTokenResponse{}, redisstore.ErrTokenCollision
+}
+
+func (s *TokenService) ListAgentTokens(ctx context.Context) ([]models.AgentTokenSummary, error) {
+	return s.repo.ListAgentTokens(ctx)
+}
+
+func (s *TokenService) RevokeAgentToken(ctx context.Context, id uuid.UUID) error {
+	hash, err := s.repo.RevokeAgentToken(ctx, id)
+	if err != nil {
+		return err
+	}
+	return s.store.RevokeAgentToken(ctx, hash)
 }

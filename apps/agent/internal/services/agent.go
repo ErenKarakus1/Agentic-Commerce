@@ -13,6 +13,7 @@ import (
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/paymentclient"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/repository"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/validations"
+	"github.com/google/uuid"
 )
 
 var ErrSearchNotConfigured = errors.New("natural-language search is not configured")
@@ -25,11 +26,11 @@ type AgentService struct {
 	catalog      *ecommerceclient.Client
 	payments     *paymentclient.Client
 	paymentToken string
-	agentID      string
+	agentID      uuid.UUID
 	history      *repository.PurchaseHistoryRepository
 }
 
-func NewAgentService(openAIKey, model, ecommerceURL, paymentProviderURL, paymentToken, agentID string, history *repository.PurchaseHistoryRepository) *AgentService {
+func NewAgentService(openAIKey, model, ecommerceURL, paymentProviderURL, paymentToken string, agentID uuid.UUID, history *repository.PurchaseHistoryRepository) *AgentService {
 	return &AgentService{
 		parser:       llm.NewOpenAIParser(openAIKey, model),
 		catalog:      ecommerceclient.New(ecommerceURL),
@@ -47,7 +48,7 @@ func (s *AgentService) CreatePurchase(ctx context.Context, req models.CreatePurc
 	if strings.TrimSpace(s.paymentToken) == "" {
 		return models.PurchaseResponse{}, ErrPurchaseNotConfigured
 	}
-	if strings.TrimSpace(s.agentID) == "" {
+	if s.agentID == uuid.Nil {
 		return models.PurchaseResponse{}, ErrAgentIdentityNotConfigured
 	}
 	order, err := s.catalog.CreateOrder(ctx, req)
@@ -73,10 +74,10 @@ func (s *AgentService) CreateScheduledPurchase(ctx context.Context, req models.C
 	if strings.TrimSpace(s.paymentToken) == "" {
 		return models.ScheduledPurchaseResponse{}, ErrPurchaseNotConfigured
 	}
-	if strings.TrimSpace(s.agentID) == "" {
+	if s.agentID == uuid.Nil {
 		return models.ScheduledPurchaseResponse{}, ErrAgentIdentityNotConfigured
 	}
-	order, err := s.catalog.CreateOrder(ctx, models.CreatePurchaseRequest{Items: req.Items})
+	order, err := s.catalog.CreateOrder(ctx, models.CreatePurchaseRequest{Items: req.Items, MaxTotalCents: req.MaxTotalCents})
 	if err != nil {
 		return models.ScheduledPurchaseResponse{}, err
 	}
@@ -88,7 +89,7 @@ func (s *AgentService) CreateScheduledPurchase(ctx context.Context, req models.C
 }
 
 func (s *AgentService) PurchaseHistory(ctx context.Context) ([]models.PurchaseHistoryEntry, error) {
-	if strings.TrimSpace(s.agentID) == "" {
+	if s.agentID == uuid.Nil {
 		return nil, ErrAgentIdentityNotConfigured
 	}
 	return s.history.List(ctx, s.agentID, 100)
@@ -110,20 +111,20 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 	if err != nil {
 		return models.SearchResponse{}, err
 	}
-	shopNames := make(map[int64]string, len(shops))
+	shopNames := make(map[uuid.UUID]string, len(shops))
 	for _, shop := range shops {
 		shopNames[shop.ID] = shop.Name
 	}
-	var shopID *int64
+	var shopID *uuid.UUID
 	if criteria.ShopName != nil {
-		matchedID := int64(0)
+		matchedID := uuid.Nil
 		for _, shop := range shops {
 			if strings.Contains(strings.ToLower(shop.Name), strings.ToLower(*criteria.ShopName)) {
 				matchedID = shop.ID
 				break
 			}
 		}
-		if matchedID == 0 {
+		if matchedID == uuid.Nil {
 			return models.SearchResponse{Criteria: criteria, Results: []models.MatchedProduct{}}, nil
 		}
 		shopID = &matchedID
@@ -133,9 +134,9 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 	if criteria.Intent == "search" {
 		terms = terms[:1]
 	}
-	productsByID := make(map[int64]models.Product)
-	matchedTermByID := make(map[int64]string)
-	matchCountByID := make(map[int64]int)
+	productsByID := make(map[uuid.UUID]models.Product)
+	matchedTermByID := make(map[uuid.UUID]string)
+	matchCountByID := make(map[uuid.UUID]int)
 	for _, term := range terms {
 		products, err := s.catalog.SearchProducts(ctx, term, shopID)
 		if err != nil {
@@ -146,6 +147,9 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 				continue
 			}
 			if criteria.MaxPriceCents != nil && product.PriceCents > *criteria.MaxPriceCents {
+				continue
+			}
+			if criteria.MaxTotalCents != nil && product.PriceCents > *criteria.MaxTotalCents {
 				continue
 			}
 			if criteria.Currency != nil && !strings.EqualFold(product.Currency, *criteria.Currency) {

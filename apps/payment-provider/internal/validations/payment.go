@@ -6,13 +6,14 @@ import (
 	"unicode"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/models"
+	"github.com/google/uuid"
 )
 
 const MaxSafeCents int64 = 9_000_000_000_000_000
 
 func ValidateCreatePaymentRequest(req models.CreatePaymentRequest) error {
-	if req.OrderID <= 0 {
-		return errors.New("order_id must be positive")
+	if req.OrderID == uuid.Nil {
+		return errors.New("order_id is required")
 	}
 	if req.AmountCents <= 0 || req.AmountCents > MaxSafeCents {
 		return errors.New("amount_cents is outside the supported range")

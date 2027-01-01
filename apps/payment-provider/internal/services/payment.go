@@ -3,16 +3,13 @@ package services
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +17,7 @@ import (
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/redisstore"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/repository"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/validations"
+	"github.com/google/uuid"
 )
 
 var ErrPaymentIntegrationNotConfigured = errors.New("ecommerce payment callback is not configured")
@@ -64,6 +62,9 @@ func (s *PaymentService) CreatePayment(ctx context.Context, rawToken string, req
 	if err != nil {
 		return models.Payment{}, err
 	}
+	if err := s.payments.UpdateAgentTokenSpend(ctx, tokenRecord.ID, tokenRecord.SpentCents); err != nil {
+		return models.Payment{}, fmt.Errorf("record token spend: %w", err)
+	}
 
 	reference, err := newPaymentReference()
 	if err != nil {
@@ -100,6 +101,9 @@ func (s *PaymentService) CreateScheduledPayment(ctx context.Context, rawToken st
 	tokenRecord, err := s.tokens.ReservePayment(ctx, hex.EncodeToString(tokenHash[:]), req.AmountCents)
 	if err != nil {
 		return models.Payment{}, err
+	}
+	if err := s.payments.UpdateAgentTokenSpend(ctx, tokenRecord.ID, tokenRecord.SpentCents); err != nil {
+		return models.Payment{}, fmt.Errorf("record token spend: %w", err)
 	}
 	reference, err := newPaymentReference()
 	if err != nil {
@@ -138,7 +142,7 @@ func (s *PaymentService) RunScheduledPayments(ctx context.Context) {
 }
 
 func (s *PaymentService) verifyEcommerceOrder(ctx context.Context, req models.CreatePaymentRequest) error {
-	url := s.ecommerceURL + "/api/v1/internal/orders/" + strconv.FormatInt(req.OrderID, 10) + "/payment-details"
+	url := s.ecommerceURL + "/api/v1/internal/orders/" + req.OrderID.String() + "/payment-details"
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return fmt.Errorf("create ecommerce order lookup: %w", err)
@@ -178,7 +182,7 @@ func (s *PaymentService) confirmEcommerceOrder(ctx context.Context, payment mode
 	if err != nil {
 		return fmt.Errorf("encode ecommerce confirmation: %w", err)
 	}
-	url := s.ecommerceURL + "/api/v1/internal/orders/" + strconv.FormatInt(payment.OrderID, 10) + "/payment-confirmation"
+	url := s.ecommerceURL + "/api/v1/internal/orders/" + payment.OrderID.String() + "/payment-confirmation"
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(encoded))
 	if err != nil {
 		return fmt.Errorf("create ecommerce confirmation request: %w", err)
@@ -196,10 +200,6 @@ func (s *PaymentService) confirmEcommerceOrder(ctx context.Context, payment mode
 	return nil
 }
 
-func newPaymentReference() (string, error) {
-	raw := make([]byte, 18)
-	if _, err := rand.Read(raw); err != nil {
-		return "", err
-	}
-	return "pp_" + base64.RawURLEncoding.EncodeToString(raw), nil
+func newPaymentReference() (uuid.UUID, error) {
+	return uuid.NewRandom()
 }

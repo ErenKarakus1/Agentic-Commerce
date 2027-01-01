@@ -1,18 +1,21 @@
 package models
 
-import "time"
+import (
+	"github.com/google/uuid"
+	"time"
+)
 
 type CreatePaymentRequest struct {
-	OrderID     int64  `json:"order_id"`
-	AmountCents int64  `json:"amount_cents"`
-	Currency    string `json:"currency"`
+	OrderID     uuid.UUID `json:"order_id"`
+	AmountCents int64     `json:"amount_cents"`
+	Currency    string    `json:"currency"`
 }
 
 type Payment struct {
-	ID               int64      `json:"id"`
-	OrderID          int64      `json:"order_id"`
-	AgentID          string     `json:"agent_id"`
-	PaymentReference string     `json:"payment_reference"`
+	ID               uuid.UUID  `json:"id"`
+	OrderID          uuid.UUID  `json:"order_id"`
+	AgentID          uuid.UUID  `json:"agent_id"`
+	PaymentReference uuid.UUID  `json:"payment_reference"`
 	AmountCents      int64      `json:"amount_cents"`
 	Currency         string     `json:"currency"`
 	Status           string     `json:"status"`
@@ -21,21 +24,21 @@ type Payment struct {
 }
 
 type CreateScheduledPaymentRequest struct {
-	OrderID     int64     `json:"order_id"`
+	OrderID     uuid.UUID `json:"order_id"`
 	AmountCents int64     `json:"amount_cents"`
 	Currency    string    `json:"currency"`
 	ScheduledAt time.Time `json:"scheduled_at"`
 }
 
 type PaymentConfirmationRequest struct {
-	PaymentReference string `json:"payment_reference"`
-	AmountCents      int64  `json:"amount_cents"`
-	Currency         string `json:"currency"`
+	PaymentReference uuid.UUID `json:"payment_reference"`
+	AmountCents      int64     `json:"amount_cents"`
+	Currency         string    `json:"currency"`
 }
 
 type OrderPaymentDetails struct {
-	ID         int64  `json:"id"`
-	Status     string `json:"status"`
-	TotalCents int64  `json:"total_cents"`
-	Currency   string `json:"currency"`
+	ID         uuid.UUID `json:"id"`
+	Status     string    `json:"status"`
+	TotalCents int64     `json:"total_cents"`
+	Currency   string    `json:"currency"`
 }

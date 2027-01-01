@@ -8,6 +8,7 @@ import (
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/models"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/repository"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/validations"
+	"github.com/google/uuid"
 )
 
 type CatalogService struct{ repository *repository.CatalogRepository }
@@ -20,7 +21,7 @@ func (s *CatalogService) ListShops(ctx context.Context) ([]models.Shop, error) {
 	return s.repository.ListShops(ctx)
 }
 
-func (s *CatalogService) GetShop(ctx context.Context, shopID int64) (models.Shop, error) {
+func (s *CatalogService) GetShop(ctx context.Context, shopID uuid.UUID) (models.Shop, error) {
 	return s.repository.GetShop(ctx, shopID)
 }
 
@@ -33,11 +34,11 @@ func (s *CatalogService) CreateShop(ctx context.Context, req models.CreateShopRe
 	return s.repository.CreateShop(ctx, req)
 }
 
-func (s *CatalogService) ListProducts(ctx context.Context, shopID int64, query string) ([]models.Product, error) {
+func (s *CatalogService) ListProducts(ctx context.Context, shopID uuid.UUID, query string) ([]models.Product, error) {
 	return s.repository.ListProducts(ctx, shopID, query)
 }
 
-func (s *CatalogService) GetProduct(ctx context.Context, productID int64) (models.Product, error) {
+func (s *CatalogService) GetProduct(ctx context.Context, productID uuid.UUID) (models.Product, error) {
 	return s.repository.GetProduct(ctx, productID)
 }
 
@@ -58,9 +59,9 @@ func (s *CatalogService) CreateOrder(ctx context.Context, req models.CreateOrder
 	return s.repository.CreateOrder(ctx, req)
 }
 
-func (s *CatalogService) ConfirmOrderPayment(ctx context.Context, orderID int64, req models.PaymentConfirmationRequest) error {
-	if orderID <= 0 {
-		return errors.New("order_id must be a positive integer")
+func (s *CatalogService) ConfirmOrderPayment(ctx context.Context, orderID uuid.UUID, req models.PaymentConfirmationRequest) error {
+	if orderID == uuid.Nil {
+		return errors.New("order_id is required")
 	}
 	if err := validations.ValidatePaymentConfirmationRequest(req); err != nil {
 		return err
@@ -68,9 +69,9 @@ func (s *CatalogService) ConfirmOrderPayment(ctx context.Context, orderID int64,
 	return s.repository.ConfirmOrderPayment(ctx, orderID, req)
 }
 
-func (s *CatalogService) GetOrderPaymentDetails(ctx context.Context, orderID int64) (models.OrderPaymentDetails, error) {
-	if orderID <= 0 {
-		return models.OrderPaymentDetails{}, errors.New("order_id must be a positive integer")
+func (s *CatalogService) GetOrderPaymentDetails(ctx context.Context, orderID uuid.UUID) (models.OrderPaymentDetails, error) {
+	if orderID == uuid.Nil {
+		return models.OrderPaymentDetails{}, errors.New("order_id is required")
 	}
 	return s.repository.GetOrderPaymentDetails(ctx, orderID)
 }

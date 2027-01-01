@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/models"
+	"github.com/google/uuid"
 )
 
 type Client struct {
@@ -31,13 +31,13 @@ func (c *Client) ListShops(ctx context.Context) ([]models.Shop, error) {
 	return shops, nil
 }
 
-func (c *Client) SearchProducts(ctx context.Context, query string, shopID *int64) ([]models.Product, error) {
+func (c *Client) SearchProducts(ctx context.Context, query string, shopID *uuid.UUID) ([]models.Product, error) {
 	params := url.Values{}
 	if strings.TrimSpace(query) != "" {
 		params.Set("q", query)
 	}
 	if shopID != nil {
-		params.Set("shop_id", strconv.FormatInt(*shopID, 10))
+		params.Set("shop_id", shopID.String())
 	}
 	path := "/api/v1/products"
 	if encoded := params.Encode(); encoded != "" {
