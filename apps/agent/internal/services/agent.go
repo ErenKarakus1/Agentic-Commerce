@@ -45,6 +45,10 @@ func (s *AgentService) CreatePurchase(ctx context.Context, req models.CreatePurc
 	if err := validations.ValidateCreatePurchaseRequest(req); err != nil {
 		return models.PurchaseResponse{}, err
 	}
+	req, err := s.applyNaturalLanguageConstraints(ctx, req)
+	if err != nil {
+		return models.PurchaseResponse{}, err
+	}
 	if strings.TrimSpace(s.paymentToken) == "" {
 		return models.PurchaseResponse{}, ErrPurchaseNotConfigured
 	}
@@ -71,13 +75,20 @@ func (s *AgentService) CreateScheduledPurchase(ctx context.Context, req models.C
 	if err := validations.ValidateCreateScheduledPurchaseRequest(req); err != nil {
 		return models.ScheduledPurchaseResponse{}, err
 	}
+	resolved, err := s.applyNaturalLanguageConstraints(ctx, models.CreatePurchaseRequest{
+		Items: req.Items, NaturalLanguage: req.NaturalLanguage, MaxTotalCents: req.MaxTotalCents,
+		MinPriceCents: req.MinPriceCents, MaxPriceCents: req.MaxPriceCents, Currency: req.Currency,
+	})
+	if err != nil {
+		return models.ScheduledPurchaseResponse{}, err
+	}
 	if strings.TrimSpace(s.paymentToken) == "" {
 		return models.ScheduledPurchaseResponse{}, ErrPurchaseNotConfigured
 	}
 	if s.agentID == uuid.Nil {
 		return models.ScheduledPurchaseResponse{}, ErrAgentIdentityNotConfigured
 	}
-	order, err := s.catalog.CreateOrder(ctx, models.CreatePurchaseRequest{Items: req.Items, MaxTotalCents: req.MaxTotalCents})
+	order, err := s.catalog.CreateOrder(ctx, resolved)
 	if err != nil {
 		return models.ScheduledPurchaseResponse{}, err
 	}
@@ -86,6 +97,42 @@ func (s *AgentService) CreateScheduledPurchase(ctx context.Context, req models.C
 		return models.ScheduledPurchaseResponse{Order: order}, fmt.Errorf("schedule payment for order %d failed: %w", order.ID, err)
 	}
 	return models.ScheduledPurchaseResponse{Order: order, Payment: payment}, nil
+}
+
+func (s *AgentService) applyNaturalLanguageConstraints(ctx context.Context, req models.CreatePurchaseRequest) (models.CreatePurchaseRequest, error) {
+	req.Currency = strings.ToUpper(strings.TrimSpace(req.Currency))
+	if strings.TrimSpace(req.NaturalLanguage) == "" {
+		return req, nil
+	}
+	criteria, err := s.parser.ParseProductRequest(ctx, strings.TrimSpace(req.NaturalLanguage))
+	if errors.Is(err, llm.ErrNotConfigured) {
+		return models.CreatePurchaseRequest{}, ErrSearchNotConfigured
+	}
+	if err != nil {
+		return models.CreatePurchaseRequest{}, err
+	}
+	req.MaxTotalCents = stricterUpperLimit(req.MaxTotalCents, criteria.MaxTotalCents)
+	req.MaxPriceCents = stricterUpperLimit(req.MaxPriceCents, criteria.MaxPriceCents)
+	if criteria.MinPriceCents != nil && (req.MinPriceCents == nil || *criteria.MinPriceCents > *req.MinPriceCents) {
+		req.MinPriceCents = criteria.MinPriceCents
+	}
+	if criteria.Currency != nil {
+		if req.Currency != "" && !strings.EqualFold(req.Currency, *criteria.Currency) {
+			return models.CreatePurchaseRequest{}, errors.New("natural language currency conflicts with the requested currency")
+		}
+		req.Currency = strings.ToUpper(*criteria.Currency)
+	}
+	return req, nil
+}
+
+func stricterUpperLimit(first, second *int64) *int64 {
+	if first == nil {
+		return second
+	}
+	if second == nil || *first <= *second {
+		return first
+	}
+	return second
 }
 
 func (s *AgentService) PurchaseHistory(ctx context.Context) ([]models.PurchaseHistoryEntry, error) {

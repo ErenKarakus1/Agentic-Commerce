@@ -53,6 +53,18 @@ func ValidateCreateOrderRequest(req models.CreateOrderRequest) error {
 	if req.MaxTotalCents != nil && *req.MaxTotalCents <= 0 {
 		return errors.New("max_total_cents must be positive")
 	}
+	if req.MinPriceCents != nil && *req.MinPriceCents < 0 {
+		return errors.New("min_price_cents cannot be negative")
+	}
+	if req.MaxPriceCents != nil && *req.MaxPriceCents < 0 {
+		return errors.New("max_price_cents cannot be negative")
+	}
+	if req.MinPriceCents != nil && req.MaxPriceCents != nil && *req.MinPriceCents > *req.MaxPriceCents {
+		return errors.New("min_price_cents cannot exceed max_price_cents")
+	}
+	if req.Currency != "" && (len(req.Currency) != 3 || !isASCIIAlpha(req.Currency)) {
+		return errors.New("currency must be a 3-letter code")
+	}
 	if len(req.Items) == 0 {
 		return errors.New("order must contain at least one item")
 	}

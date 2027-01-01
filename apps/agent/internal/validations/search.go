@@ -20,8 +20,28 @@ func ValidateSearchRequest(req models.SearchRequest) error {
 }
 
 func ValidateCreatePurchaseRequest(req models.CreatePurchaseRequest) error {
+	if len([]rune(req.NaturalLanguage)) > 2000 {
+		return errors.New("natural_language must be at most 2000 characters")
+	}
 	if req.MaxTotalCents != nil && *req.MaxTotalCents <= 0 {
 		return errors.New("max_total_cents must be positive")
+	}
+	if req.MinPriceCents != nil && *req.MinPriceCents < 0 {
+		return errors.New("min_price_cents cannot be negative")
+	}
+	if req.MaxPriceCents != nil && *req.MaxPriceCents < 0 {
+		return errors.New("max_price_cents cannot be negative")
+	}
+	if req.MinPriceCents != nil && req.MaxPriceCents != nil && *req.MinPriceCents > *req.MaxPriceCents {
+		return errors.New("min_price_cents cannot exceed max_price_cents")
+	}
+	if req.Currency != "" && len(req.Currency) != 3 {
+		return errors.New("currency must be a 3-letter code")
+	}
+	for _, char := range req.Currency {
+		if char < 'A' || (char > 'Z' && char < 'a') || char > 'z' {
+			return errors.New("currency must be a 3-letter code")
+		}
 	}
 	if len(req.Items) == 0 {
 		return errors.New("purchase must contain at least one item")
@@ -46,7 +66,10 @@ func ValidateCreatePurchaseRequest(req models.CreatePurchaseRequest) error {
 }
 
 func ValidateCreateScheduledPurchaseRequest(req models.CreateScheduledPurchaseRequest) error {
-	if err := ValidateCreatePurchaseRequest(models.CreatePurchaseRequest{Items: req.Items, MaxTotalCents: req.MaxTotalCents}); err != nil {
+	if err := ValidateCreatePurchaseRequest(models.CreatePurchaseRequest{
+		Items: req.Items, NaturalLanguage: req.NaturalLanguage, MaxTotalCents: req.MaxTotalCents,
+		MinPriceCents: req.MinPriceCents, MaxPriceCents: req.MaxPriceCents, Currency: req.Currency,
+	}); err != nil {
 		return err
 	}
 	now := time.Now()

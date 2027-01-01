@@ -46,6 +46,9 @@ type CreateOrderItemRequest struct {
 type CreateOrderRequest struct {
 	Items         []CreateOrderItemRequest `json:"items"`
 	MaxTotalCents *int64                   `json:"max_total_cents,omitempty"`
+	MinPriceCents *int64                   `json:"min_price_cents,omitempty"`
+	MaxPriceCents *int64                   `json:"max_price_cents,omitempty"`
+	Currency      string                   `json:"currency,omitempty"`
 }
 
 type Order struct {

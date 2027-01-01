@@ -23,6 +23,7 @@ var ErrOrderNotPayable = errors.New("order is not awaiting payment")
 var ErrPaymentAmountMismatch = errors.New("payment amount does not match order total")
 var ErrPaymentReferenceConflict = errors.New("payment reference is already associated with another order")
 var ErrOrderBudgetExceeded = errors.New("order total exceeds requested budget")
+var ErrOrderConstraintViolation = errors.New("order does not satisfy the requested constraints")
 
 type CatalogRepository struct{ pool *pgxpool.Pool }
 
@@ -170,6 +171,9 @@ FOR UPDATE`, lockIDs)
 	orderItems := make([]models.OrderItem, 0, len(req.Items))
 	for _, requested := range req.Items {
 		product := locked[requested.ProductID]
+		if (req.MinPriceCents != nil && product.priceCents < *req.MinPriceCents) || (req.MaxPriceCents != nil && product.priceCents > *req.MaxPriceCents) {
+			return models.Order{}, ErrOrderConstraintViolation
+		}
 		if product.stock < requested.Quantity {
 			return models.Order{}, ErrInsufficientStock
 		}
@@ -177,6 +181,9 @@ FOR UPDATE`, lockIDs)
 			currency = product.currency
 		} else if currency != product.currency {
 			return models.Order{}, ErrMixedCurrency
+		}
+		if req.Currency != "" && !strings.EqualFold(req.Currency, product.currency) {
+			return models.Order{}, ErrOrderConstraintViolation
 		}
 		quantity := int64(requested.Quantity)
 		if product.priceCents > (math.MaxInt64-total)/quantity {

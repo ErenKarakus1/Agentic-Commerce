@@ -240,6 +240,8 @@ func createOrderHandler(service *services.CatalogService) gin.HandlerFunc {
 				ctx.JSON(http.StatusBadRequest, gin.H{"error": "all products in an order must use the same currency"})
 			case errors.Is(err, repository.ErrOrderBudgetExceeded):
 				ctx.JSON(http.StatusConflict, gin.H{"error": "order total exceeds max_total_cents"})
+			case errors.Is(err, repository.ErrOrderConstraintViolation):
+				ctx.JSON(http.StatusConflict, gin.H{"error": "order does not satisfy the requested constraints"})
 			default:
 				internalError(ctx, err)
 			}

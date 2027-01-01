@@ -42,6 +42,10 @@ func scheduledPurchaseHandler(service *services.AgentService, agentAPIKey string
 		}
 		scheduled, err := service.CreateScheduledPurchase(ctx.Request.Context(), req)
 		if err != nil {
+			if errors.Is(err, services.ErrSearchNotConfigured) {
+				ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "natural-language constraints are not configured"})
+				return
+			}
 			if errors.Is(err, services.ErrPurchaseNotConfigured) {
 				ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "payment agent token is not configured"})
 				return
@@ -85,6 +89,10 @@ func purchaseHandler(service *services.AgentService, agentAPIKey string) gin.Han
 		}
 		purchase, err := service.CreatePurchase(ctx.Request.Context(), req)
 		if err != nil {
+			if errors.Is(err, services.ErrSearchNotConfigured) {
+				ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "natural-language constraints are not configured"})
+				return
+			}
 			if errors.Is(err, services.ErrPurchaseNotConfigured) {
 				ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "payment agent token is not configured"})
 				return

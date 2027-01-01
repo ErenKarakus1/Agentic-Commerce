@@ -53,14 +53,22 @@ type CreatePurchaseItemRequest struct {
 }
 
 type CreatePurchaseRequest struct {
-	Items         []CreatePurchaseItemRequest `json:"items"`
-	MaxTotalCents *int64                      `json:"max_total_cents,omitempty"`
+	Items           []CreatePurchaseItemRequest `json:"items"`
+	NaturalLanguage string                      `json:"natural_language,omitempty"`
+	MaxTotalCents   *int64                      `json:"max_total_cents,omitempty"`
+	MinPriceCents   *int64                      `json:"min_price_cents,omitempty"`
+	MaxPriceCents   *int64                      `json:"max_price_cents,omitempty"`
+	Currency        string                      `json:"currency,omitempty"`
 }
 
 type CreateScheduledPurchaseRequest struct {
-	Items         []CreatePurchaseItemRequest `json:"items"`
-	MaxTotalCents *int64                      `json:"max_total_cents,omitempty"`
-	ScheduledAt   time.Time                   `json:"scheduled_at"`
+	Items           []CreatePurchaseItemRequest `json:"items"`
+	NaturalLanguage string                      `json:"natural_language,omitempty"`
+	MaxTotalCents   *int64                      `json:"max_total_cents,omitempty"`
+	MinPriceCents   *int64                      `json:"min_price_cents,omitempty"`
+	MaxPriceCents   *int64                      `json:"max_price_cents,omitempty"`
+	Currency        string                      `json:"currency,omitempty"`
+	ScheduledAt     time.Time                   `json:"scheduled_at"`
 }
 
 type OrderItem struct {
