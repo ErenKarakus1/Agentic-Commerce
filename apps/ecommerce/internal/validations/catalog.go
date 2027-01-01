@@ -99,8 +99,8 @@ func ValidateCreateOrderRequest(req models.CreateOrderRequest) error {
 		if item.ProductID == uuid.Nil {
 			return errors.New("product_id is required")
 		}
-		if item.Quantity < 1 || item.Quantity > 99 {
-			return errors.New("quantity must be between 1 and 99")
+		if item.Quantity < 1 || item.Quantity > 9999 {
+			return errors.New("quantity must be between 1 and 9999")
 		}
 		if _, exists := seen[item.ProductID]; exists {
 			return errors.New("each product may appear only once in an order")

@@ -281,7 +281,7 @@ var searchCriteriaSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"intent":          map[string]any{"type": "string", "enum": []string{"search", "compare", "purchase", "schedule"}},
-		"quantity":        map[string]any{"type": "integer"},
+		"quantity":        map[string]any{"type": "integer", "minimum": 1, "maximum": 9999},
 		"scheduled_at":    nullableStringSchema,
 		"search_terms":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 		"min_price_cents": nullableIntegerSchema,
