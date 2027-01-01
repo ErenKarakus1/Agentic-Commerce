@@ -1,0 +1,112 @@
+import { type FormEvent, useState } from 'react'
+
+type Product = { id: string; name: string; description: string; price_cents: number; currency: string; stock: number }
+type SearchResult = { criteria: { intent: string; search_terms: string[]; min_price_cents: number | null; max_price_cents: number | null; max_total_cents: number | null; currency: string | null; shop_name: string | null; in_stock_only: boolean; sort_by: string }; results: { product: Product; shop_name: string; matched_term: string }[] }
+type OrderItem = { product_id: string; product_name: string; quantity: number; subtotal_cents: number }
+type Order = { id: string; status: string; total_cents: number; currency: string; items: OrderItem[]; created_at: string }
+type Payment = { id: string; order_id: string; amount_cents: number; currency: string; status: string; scheduled_at?: string; created_at: string }
+type History = { order_id: string; total_cents: number; currency: string; items: OrderItem[]; purchased_at: string }
+const readKey = () => sessionStorage.getItem('agent-api-key') ?? ''
+const money = (cents: number, currency = 'USD') => new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(cents / 100)
+const date = (value: string) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, init)
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`
+    try { const body = await response.json() as { error?: string }; message = body.error || message } catch { /* keep status */ }
+    throw new Error(message)
+  }
+  return response.status === 204 ? undefined as T : response.json() as Promise<T>
+}
+const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+export default function App() {
+  const [apiKey, setApiKey] = useState(readKey)
+  const [prompt, setPrompt] = useState('')
+  const [search, setSearch] = useState<SearchResult | null>(null)
+  const [selected, setSelected] = useState<Record<string, number>>({})
+  const [maxTotal, setMaxTotal] = useState('')
+  const [scheduleAt, setScheduleAt] = useState('')
+  const [scheduled, setScheduled] = useState<Payment[]>([])
+  const [history, setHistory] = useState<History[]>([])
+  const [purchase, setPurchase] = useState<{ order: Order; payment: Payment } | null>(null)
+  const [busy, setBusy] = useState('')
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const total = search?.results.reduce((sum, item) => sum + (selected[item.product.id] ?? 0) * item.product.price_cents, 0) ?? 0
+
+  function saveKey(value: string) { setApiKey(value); sessionStorage.setItem('agent-api-key', value) }
+  function fail(reason: unknown) { setError(reason instanceof Error ? reason.message : 'Something went wrong') }
+  async function find(event: FormEvent) {
+    event.preventDefault(); if (!prompt.trim()) return
+    setBusy('search'); setError(''); setPurchase(null)
+    try {
+      const result = await request<SearchResult>('/api/v1/search', json({ request: prompt.trim() }))
+      setSearch(result); setSelected({})
+      if (result.criteria.max_total_cents != null) setMaxTotal((result.criteria.max_total_cents / 100).toFixed(2))
+    } catch (reason) { fail(reason) } finally { setBusy('') }
+  }
+  async function loadHistory() {
+    if (!apiKey.trim()) { setError('Enter the Agent API key to view purchase history.'); return }
+    setBusy('history'); setError('')
+    try { setHistory(await request<History[]>('/api/v1/purchase-history', { headers: { 'X-Agent-API-Key': apiKey } })) } catch (reason) { fail(reason) } finally { setBusy('') }
+  }
+  async function loadSchedules() {
+    if (!apiKey.trim()) { setError('Enter the Agent API key to view schedules.'); return }
+    setBusy('schedules'); setError('')
+    try { setScheduled(await request<Payment[]>('/api/v1/scheduled-purchases', { headers: { 'X-Agent-API-Key': apiKey } })) } catch (reason) { fail(reason) } finally { setBusy('') }
+  }
+  async function checkout(scheduledPayment: boolean) {
+    if (!apiKey.trim()) { setError('Enter the Agent API key before purchasing.'); return }
+    const items = Object.entries(selected).filter(([, quantity]) => quantity > 0).map(([product_id, quantity]) => ({ product_id, quantity }))
+    if (!items.length) { setError('Choose at least one product.'); return }
+    if (scheduledPayment && !scheduleAt) { setError('Choose a time for the scheduled payment.'); return }
+    const criteria = search?.criteria
+    const cap = Number(maxTotal) > 0 ? Math.round(Number(maxTotal) * 100) : criteria?.max_total_cents ?? total
+    setBusy(scheduledPayment ? 'schedule' : 'purchase'); setError(''); setPurchase(null)
+    try {
+      const result = await request<{ order: Order; payment: Payment }>(scheduledPayment ? '/api/v1/scheduled-purchases' : '/api/v1/purchases', {
+        ...json({ items, natural_language: prompt.trim(), max_total_cents: cap || undefined, min_price_cents: criteria?.min_price_cents ?? undefined, max_price_cents: criteria?.max_price_cents ?? undefined, currency: criteria?.currency ?? undefined, ...(scheduledPayment ? { scheduled_at: new Date(scheduleAt).toISOString() } : {}) }),
+        headers: { 'Content-Type': 'application/json', 'X-Agent-API-Key': apiKey },
+      })
+      setPurchase(result); setNotice(scheduledPayment ? 'Payment scheduled.' : 'Purchase completed.')
+      if (!scheduledPayment) await loadHistory()
+      else await loadSchedules()
+    } catch (reason) { fail(reason) } finally { setBusy('') }
+  }
+  function chooseProduct(product: Product, quantity: number) {
+    if (quantity > 0) {
+      const otherCurrency = search?.results.find(({ product: item }) => item.currency !== product.currency && (selected[item.id] ?? 0) > 0)?.product.currency
+      if (otherCurrency) { setError(`One order can only use one currency. Remove the ${otherCurrency} selection first.`); return }
+    }
+    setError('')
+    setSelected({ ...selected, [product.id]: quantity })
+  }
+
+  return <div className="shell">
+    <header className="top"><a className="brand" href="#top"><span>c</span> commonmarket <small>AGENT</small></a><div className="live"><i /> Agent service</div></header>
+    <main id="top">
+      <section className="hero"><div><div className="eyebrow">YOUR PERSONAL SHOPPER <b>✳</b></div><h1>Tell me what<br /><em>you have in mind.</em></h1><p>I’ll search across the shops, turn your words into useful constraints, and help you buy or schedule a purchase.</p></div><aside className="hero-note"><span>01—03</span><b>Find with<br />intention.</b><small>Search · compare · purchase</small></aside></section>
+      <section className="columns">
+        <div className="primary">
+          <form className="panel search-panel" onSubmit={find}><div className="panel-head"><div><span className="eyebrow">START WITH A REQUEST</span><h2>What are we looking for?</h2></div><span className="step">01 / SEARCH</span></div><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="A handmade housewarming gift under $80, maybe ceramic, available now…" rows={4} /><button className="button dark" disabled={busy === 'search' || !prompt.trim()}>{busy === 'search' ? 'Thinking…' : <>Find good matches <b>↗</b></>}</button></form>
+          {search && <section className="panel results"><div className="panel-head"><div><span className="eyebrow">THE AGENT HEARD</span><h2>{search.criteria.intent || 'Your request'}</h2></div><span className="step">{search.results.length} FINDS</span></div><div className="chips">{search.criteria.search_terms.map((term) => <span key={term}>{term}</span>)}{search.criteria.shop_name && <span>from {search.criteria.shop_name}</span>}{search.criteria.max_total_cents != null && <span>order ≤ {money(search.criteria.max_total_cents, search.criteria.currency ?? 'USD')}</span>}{search.criteria.max_price_cents != null && <span>item ≤ {money(search.criteria.max_price_cents, search.criteria.currency ?? 'USD')}</span>}{search.criteria.in_stock_only && <span>in stock</span>}</div>
+            {search.results.map(({ product, shop_name, matched_term }, index) => <article className="result" key={product.id}><div className={`art art-${index % 4}`}>{product.name.slice(0, 1)}</div><div className="result-copy"><span className="eyebrow">{shop_name} · {matched_term || 'MATCH'}</span><h3>{product.name}</h3><p>{product.description || 'A thoughtful find from an independent shop.'}</p><b>{money(product.price_cents, product.currency)}</b><small>{product.stock} available</small></div><label className="quantity">ADD<select disabled={product.stock < 1} value={selected[product.id] ?? 0} onChange={(event) => chooseProduct(product, Number(event.target.value))}>{Array.from({ length: Math.min(product.stock, 9) + 1 }, (_, quantity) => <option key={quantity} value={quantity}>{quantity === 0 ? 'No' : quantity}</option>)}</select></label></article>)}
+            {!search.results.length && <p className="empty">No matches yet. Try describing a different style, shop, or budget.</p>}
+            {!!search.results.length && <div className="purchase-box"><div className="budget-fields"><label>YOUR ORDER CEILING <div className="money-input"><span>{search.criteria.currency ?? 'USD'}</span><input type="number" min="0.01" step="0.01" value={maxTotal} onChange={(event) => setMaxTotal(event.target.value)} /></div></label><div className="order-total"><span>Selected total</span><b>{money(total, search.criteria.currency ?? 'USD')}</b></div></div><div className="checkout-row"><label className="schedule-date">Schedule for<input type="datetime-local" value={scheduleAt} onChange={(event) => setScheduleAt(event.target.value)} /></label><button className="button outline" disabled={!total || Boolean(busy)} onClick={() => void checkout(true)}>Schedule payment</button><button className="button dark" disabled={!total || Boolean(busy)} onClick={() => void checkout(false)}>{busy === 'purchase' ? 'Working…' : 'Purchase now ↗'}</button></div></div>}
+          </section>}
+          {purchase && <section className="panel receipt"><div className="eyebrow">{purchase.payment.status.toUpperCase()}</div><h2>{purchase.payment.scheduled_at ? 'Payment scheduled' : 'Your purchase is in.'}</h2><p>Order {purchase.order.id}</p><div className="receipt-total"><span>{purchase.order.items.map((item) => `${item.quantity} × ${item.product_name}`).join(' · ')}</span><b>{money(purchase.order.total_cents, purchase.order.currency)}</b></div><small>Payment reference {purchase.payment.id}</small></section>}
+        </div>
+        <aside className="rail">
+          <section className="panel access"><span className="eyebrow">PRIVATE CONNECTION</span><h2>Agent access</h2><p>Your API key stays in this browser tab and is sent with purchase and history requests.</p><label>AGENT API KEY<input type="password" value={apiKey} onChange={(event) => saveKey(event.target.value)} placeholder="X-Agent-API-Key" autoComplete="off" /></label><div className="secure"><span>◈</span> This key is not saved beyond this tab</div></section>
+          <section className="panel rail-card"><div className="panel-head"><div><span className="eyebrow">YOUR MEMORY</span><h2>Recent purchases</h2></div><button className="link" disabled={busy === 'history'} onClick={() => void loadHistory()}>{busy === 'history' ? 'Loading' : 'Refresh ↻'}</button></div>{history.length ? history.slice(0, 5).map((item) => <div className="memory" key={item.order_id}><div><b>{item.items.map((line) => line.product_name).join(', ')}</b><small>{date(item.purchased_at)}</small></div><strong>{money(item.total_cents, item.currency)}</strong></div>) : <p className="empty small">Load your history to let the agent remember what you’ve bought.</p>}</section>
+          <section className="panel rail-card"><div className="panel-head"><div><span className="eyebrow">COMING UP</span><h2>Scheduled payments</h2></div><button className="link" disabled={busy === 'schedules'} onClick={() => void loadSchedules()}>{busy === 'schedules' ? 'Loading' : 'Refresh ↻'}</button></div>{scheduled.length ? scheduled.slice(0, 5).map((payment) => <div className="memory" key={payment.id}><div><b>{money(payment.amount_cents, payment.currency)}</b><small>{payment.scheduled_at ? date(payment.scheduled_at) : 'Time pending'}</small></div><span className={`status ${payment.status}`}>{payment.status.replaceAll('_', ' ')}</span></div>) : <p className="empty small">No scheduled payments loaded.</p>}</section>
+          <div className="privacy-note"><span>✳</span><p>Limits are checked by the Payment Provider when a payment is made. The order ceiling you set here is also checked before checkout.</p></div>
+        </aside>
+      </section>
+      {error && <div className="toast error"><b>Couldn’t complete that.</b> {error}<button onClick={() => setError('')}>×</button></div>}{notice && <div className="toast"><b>Done.</b> {notice}<button onClick={() => setNotice('')}>×</button></div>}
+    </main>
+    <footer><b>c commonmarket</b><span>Thoughtful finds, with a little help.</span><a href="http://localhost:5173">Browse the market ↗</a></footer>
+  </div>
+}
