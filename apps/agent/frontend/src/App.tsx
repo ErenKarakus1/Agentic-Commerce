@@ -87,8 +87,10 @@ export default function App() {
   async function cancelSchedule(payment: Payment) {
     setBusy(`cancel-${payment.id}`)
     try {
-      const cancelled = await request<Payment>(`/api/v1/scheduled-purchases/${payment.id}`, { method: 'DELETE', headers: { 'X-Agent-API-Key': apiKey } })
-      setScheduled((current) => current.map((item) => item.id === cancelled.id ? cancelled : item))
+      const cancelled = await request<{ payment: Payment; stock_updates: { product_id: string; stock: number }[] }>(`/api/v1/scheduled-purchases/${payment.id}`, { method: 'DELETE', headers: { 'X-Agent-API-Key': apiKey } })
+      setScheduled((current) => current.map((item) => item.id === cancelled.payment.id ? cancelled.payment : item))
+      const stockByID = new Map(cancelled.stock_updates.map((item) => [item.product_id, item.stock]))
+      setSearch((current) => current ? { ...current, results: current.results.map((result) => stockByID.has(result.product.id) ? { ...result, product: { ...result.product, stock: stockByID.get(result.product.id)! } } : result) } : current)
       notify('success', 'Schedule cancelled. Its stock and token budget reservation were released.')
     } catch (reason) { fail(reason) } finally { setBusy('') }
   }

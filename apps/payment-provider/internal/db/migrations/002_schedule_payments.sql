@@ -3,7 +3,7 @@ ALTER TABLE payments
 
 ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_status_check;
 ALTER TABLE payments ADD CONSTRAINT payments_status_check
-    CHECK (status IN ('processing', 'scheduled', 'succeeded'));
+    CHECK (status IN ('processing', 'scheduled', 'succeeded', 'canceling', 'cancelled'));
 
 CREATE INDEX IF NOT EXISTS payments_due_schedule_idx
     ON payments(scheduled_at)

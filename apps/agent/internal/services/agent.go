@@ -208,21 +208,38 @@ func (s *AgentService) ScheduledPayments(ctx context.Context) ([]models.Payment,
 	return s.payments.ListScheduledPayments(ctx, s.agentID)
 }
 
-func (s *AgentService) CancelScheduledPayment(ctx context.Context, paymentID uuid.UUID) (models.Payment, error) {
+func (s *AgentService) CancelScheduledPayment(ctx context.Context, paymentID uuid.UUID) (models.ScheduledPaymentCancellationResponse, error) {
 	if s.agentID == uuid.Nil {
-		return models.Payment{}, ErrAgentIdentityNotConfigured
+		return models.ScheduledPaymentCancellationResponse{}, ErrAgentIdentityNotConfigured
 	}
 	if paymentID == uuid.Nil {
-		return models.Payment{}, ErrScheduledPaymentNotFound
+		return models.ScheduledPaymentCancellationResponse{}, ErrScheduledPaymentNotFound
 	}
+	existing, err := s.ScheduledPayment(ctx, paymentID)
+	if err != nil {
+		return models.ScheduledPaymentCancellationResponse{}, err
+	}
+	order, orderErr := s.catalog.GetOrder(ctx, existing.OrderID)
 	payment, err := s.payments.CancelScheduledPayment(ctx, s.agentID, paymentID)
 	if errors.Is(err, paymentclient.ErrPaymentNotFound) {
-		return models.Payment{}, ErrScheduledPaymentNotFound
+		return models.ScheduledPaymentCancellationResponse{}, ErrScheduledPaymentNotFound
 	}
 	if errors.Is(err, paymentclient.ErrScheduledPaymentNotCancellable) {
-		return models.Payment{}, ErrScheduledPaymentNotCancellable
+		return models.ScheduledPaymentCancellationResponse{}, ErrScheduledPaymentNotCancellable
 	}
-	return payment, err
+	if err != nil {
+		return models.ScheduledPaymentCancellationResponse{}, err
+	}
+	response := models.ScheduledPaymentCancellationResponse{Payment: payment, StockUpdates: make([]models.ProductStockUpdate, 0)}
+	if orderErr == nil {
+		for _, item := range order.Items {
+			product, err := s.catalog.GetProduct(ctx, item.ProductID)
+			if err == nil {
+				response.StockUpdates = append(response.StockUpdates, models.ProductStockUpdate{ProductID: product.ID, Stock: product.Stock})
+			}
+		}
+	}
+	return response, nil
 }
 
 func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (models.SearchResponse, error) {

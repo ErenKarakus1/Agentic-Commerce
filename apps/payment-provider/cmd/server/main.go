@@ -32,8 +32,8 @@ func main() {
 	}
 
 	paymentRepository := repository.NewPaymentRepository(pool)
-	tokenService := services.NewTokenService(tokenStore, paymentRepository)
 	paymentService := services.NewPaymentService(tokenStore, paymentRepository, cfg.EcommerceBaseURL, cfg.EcommercePaymentServiceKey)
+	tokenService := services.NewTokenService(tokenStore, paymentRepository, paymentService)
 	router := gin.Default()
 	router.GET("/health", handlers.HealthHandler)
 	handlers.RegisterTokenRoutes(router, tokenService, cfg.PaymentAdminKey)

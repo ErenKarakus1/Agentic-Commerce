@@ -17,12 +17,13 @@ import (
 )
 
 type TokenService struct {
-	store *redisstore.TokenStore
-	repo  *repository.PaymentRepository
+	store    *redisstore.TokenStore
+	repo     *repository.PaymentRepository
+	payments *PaymentService
 }
 
-func NewTokenService(store *redisstore.TokenStore, repo *repository.PaymentRepository) *TokenService {
-	return &TokenService{store: store, repo: repo}
+func NewTokenService(store *redisstore.TokenStore, repo *repository.PaymentRepository, payments *PaymentService) *TokenService {
+	return &TokenService{store: store, repo: repo, payments: payments}
 }
 
 func (s *TokenService) CreateAgentToken(ctx context.Context, req models.CreateAgentTokenRequest) (models.CreateAgentTokenResponse, error) {
@@ -75,5 +76,8 @@ func (s *TokenService) RevokeAgentToken(ctx context.Context, id uuid.UUID) error
 	if err := s.store.RevokeAgentToken(ctx, hash); err != nil {
 		return err
 	}
-	return s.repo.MarkAgentTokenRevoked(ctx, id)
+	if err := s.repo.MarkAgentTokenRevoked(ctx, id); err != nil {
+		return err
+	}
+	return s.payments.CancelScheduledPaymentsForToken(ctx, id)
 }

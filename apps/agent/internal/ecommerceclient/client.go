@@ -82,6 +82,22 @@ func (c *Client) SearchProducts(ctx context.Context, query string, shopID *uuid.
 	return products, nil
 }
 
+func (c *Client) GetProduct(ctx context.Context, productID uuid.UUID) (models.Product, error) {
+	var product models.Product
+	if err := c.getJSON(ctx, "/api/v1/products/"+productID.String(), &product); err != nil {
+		return models.Product{}, err
+	}
+	return product, nil
+}
+
+func (c *Client) GetOrder(ctx context.Context, orderID uuid.UUID) (models.Order, error) {
+	var order models.Order
+	if err := c.getJSON(ctx, "/api/v1/orders/"+orderID.String(), &order); err != nil {
+		return models.Order{}, err
+	}
+	return order, nil
+}
+
 func (c *Client) CreateOrder(ctx context.Context, req models.CreatePurchaseRequest) (models.Order, error) {
 	var order models.Order
 	if err := c.postJSON(ctx, "/api/v1/orders", req, &order); err != nil {

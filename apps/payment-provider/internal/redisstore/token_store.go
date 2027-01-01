@@ -81,6 +81,11 @@ func (s *TokenStore) RevokeAgentToken(ctx context.Context, tokenHash string) err
 	return s.client.Del(ctx, "payment:agent-token:"+tokenHash).Err()
 }
 
+func (s *TokenStore) AgentTokenExists(ctx context.Context, tokenHash string) (bool, error) {
+	count, err := s.client.Exists(ctx, "payment:agent-token:"+tokenHash).Result()
+	return count > 0, err
+}
+
 func (s *TokenStore) ReservePayment(ctx context.Context, tokenHash string, amountCents int64, currency string) (models.AgentTokenRecord, error) {
 	result, err := reservePaymentScript.Run(ctx, s.client, []string{"payment:agent-token:" + tokenHash}, strconv.FormatInt(amountCents, 10), strings.ToUpper(currency)).Slice()
 	if err != nil {

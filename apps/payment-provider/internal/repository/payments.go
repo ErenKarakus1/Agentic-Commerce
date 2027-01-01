@@ -28,11 +28,17 @@ var ErrAgentTokenNotFound = errors.New("agent token not found")
 
 func (r *PaymentRepository) AgentTokenHash(ctx context.Context, id uuid.UUID) (string, error) {
 	var hash string
-	err := r.pool.QueryRow(ctx, `SELECT token_hash FROM agent_tokens WHERE id = $1 AND revoked_at IS NULL`, id).Scan(&hash)
+	err := r.pool.QueryRow(ctx, `SELECT token_hash FROM agent_tokens WHERE id = $1`, id).Scan(&hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrAgentTokenNotFound
 	}
 	return hash, err
+}
+
+func (r *PaymentRepository) AgentTokenUsable(ctx context.Context, id uuid.UUID) (bool, error) {
+	var usable bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_tokens WHERE id = $1 AND revoked_at IS NULL AND expires_at > now())`, id).Scan(&usable)
+	return usable, err
 }
 
 func (r *PaymentRepository) MarkAgentTokenRevoked(ctx context.Context, id uuid.UUID) error {
@@ -158,6 +164,34 @@ FROM payments WHERE id = $1 AND agent_id = $2 AND scheduled_at IS NOT NULL`, pay
 		return payment, nil
 	}
 	return models.Payment{}, ErrScheduleNotCancellable
+}
+
+func (r *PaymentRepository) BeginCancelClaimedScheduledPayment(ctx context.Context, paymentID uuid.UUID) error {
+	_, err := r.pool.Exec(ctx, `
+UPDATE payments SET status = 'canceling', updated_at = now()
+WHERE id = $1 AND status = 'processing' AND scheduled_at IS NOT NULL`, paymentID)
+	return err
+}
+
+func (r *PaymentRepository) ListFutureScheduledPaymentsByToken(ctx context.Context, tokenID uuid.UUID) ([]models.Payment, error) {
+	rows, err := r.pool.Query(ctx, `
+SELECT id, order_id, agent_id, agent_token_id, payment_reference, amount_cents, trim(currency), status, created_at, scheduled_at
+FROM payments
+WHERE agent_token_id = $1 AND ((status = 'scheduled' AND scheduled_at > now()) OR status = 'canceling')
+ORDER BY scheduled_at, id`, tokenID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	payments := make([]models.Payment, 0)
+	for rows.Next() {
+		var payment models.Payment
+		if err := rows.Scan(&payment.ID, &payment.OrderID, &payment.AgentID, &payment.AgentTokenID, &payment.PaymentReference, &payment.AmountCents, &payment.Currency, &payment.Status, &payment.CreatedAt, &payment.ScheduledAt); err != nil {
+			return nil, err
+		}
+		payments = append(payments, payment)
+	}
+	return payments, rows.Err()
 }
 
 func (r *PaymentRepository) FinalizeCancelScheduledPayment(ctx context.Context, paymentID uuid.UUID) (models.Payment, error) {

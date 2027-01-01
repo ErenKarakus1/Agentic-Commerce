@@ -65,6 +65,16 @@ type PurchaseAction struct {
 	Payment Payment `json:"payment"`
 }
 
+type ProductStockUpdate struct {
+	ProductID uuid.UUID `json:"product_id"`
+	Stock     int       `json:"stock"`
+}
+
+type ScheduledPaymentCancellationResponse struct {
+	Payment      Payment              `json:"payment"`
+	StockUpdates []ProductStockUpdate `json:"stock_updates"`
+}
+
 type CreatePurchaseItemRequest struct {
 	ProductID uuid.UUID `json:"product_id"`
 	Quantity  int       `json:"quantity"`

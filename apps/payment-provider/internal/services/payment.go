@@ -148,6 +148,20 @@ func (s *PaymentService) CancelScheduledPayment(ctx context.Context, agentID, pa
 	return s.payments.FinalizeCancelScheduledPayment(ctx, payment.ID)
 }
 
+func (s *PaymentService) CancelScheduledPaymentsForToken(ctx context.Context, tokenID uuid.UUID) error {
+	payments, err := s.payments.ListFutureScheduledPaymentsByToken(ctx, tokenID)
+	if err != nil {
+		return err
+	}
+	var cancelErrors []error
+	for _, payment := range payments {
+		if _, err := s.CancelScheduledPayment(ctx, payment.AgentID, payment.ID); err != nil {
+			cancelErrors = append(cancelErrors, fmt.Errorf("cancel scheduled payment %s: %w", payment.ID, err))
+		}
+	}
+	return errors.Join(cancelErrors...)
+}
+
 func (s *PaymentService) RunScheduledPayments(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
@@ -162,6 +176,41 @@ func (s *PaymentService) RunScheduledPayments(ctx context.Context) {
 			for _, payment := range payments {
 				if ctx.Err() != nil {
 					return
+				}
+				if payment.AgentTokenID != uuid.Nil {
+					usable, err := s.payments.AgentTokenUsable(ctx, payment.AgentTokenID)
+					if err != nil {
+						log.Printf("check token for scheduled payment %d: %v", payment.ID, err)
+						if resetErr := s.payments.ReschedulePayment(ctx, payment.ID); resetErr != nil {
+							log.Printf("reset scheduled payment %d: %v", payment.ID, resetErr)
+						}
+						continue
+					}
+					if usable {
+						tokenHash, err := s.payments.AgentTokenHash(ctx, payment.AgentTokenID)
+						if err == nil {
+							var exists bool
+							exists, err = s.tokens.AgentTokenExists(ctx, tokenHash)
+							usable = exists
+						}
+						if err != nil {
+							log.Printf("check token for scheduled payment %s: %v", payment.ID, err)
+							if resetErr := s.payments.ReschedulePayment(ctx, payment.ID); resetErr != nil {
+								log.Printf("reset scheduled payment %s: %v", payment.ID, resetErr)
+							}
+							continue
+						}
+					}
+					if !usable {
+						if err := s.payments.BeginCancelClaimedScheduledPayment(ctx, payment.ID); err != nil {
+							log.Printf("begin cancellation for scheduled payment %d: %v", payment.ID, err)
+							continue
+						}
+						if _, err := s.CancelScheduledPayment(ctx, payment.AgentID, payment.ID); err != nil {
+							log.Printf("cancel scheduled payment %d after token revocation or expiry: %v", payment.ID, err)
+						}
+						continue
+					}
 				}
 				if err := s.confirmEcommerceOrder(ctx, payment); err != nil {
 					log.Printf("confirm scheduled payment %d: %v", payment.ID, err)
