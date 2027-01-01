@@ -89,9 +89,6 @@ func ValidateSearchCriteria(criteria models.SearchCriteria) error {
 	if len(criteria.SearchTerms) == 0 || len(criteria.SearchTerms) > 5 {
 		return errors.New("one to five search terms are required")
 	}
-	if criteria.Intent == "compare" && len(criteria.SearchTerms) < 2 {
-		return errors.New("a comparison requires at least two product terms")
-	}
 	seenTerms := make(map[string]struct{}, len(criteria.SearchTerms))
 	for _, term := range criteria.SearchTerms {
 		term = strings.TrimSpace(term)

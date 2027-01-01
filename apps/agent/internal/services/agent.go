@@ -218,31 +218,37 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 	matchedTermByID := make(map[uuid.UUID]string)
 	matchCountByID := make(map[uuid.UUID]int)
 	for _, term := range terms {
-		products, err := s.catalog.SearchProducts(ctx, term, shopID)
-		if err != nil {
-			return models.SearchResponse{}, err
+		matchedProducts := make(map[uuid.UUID]models.Product)
+		for _, variant := range productSearchVariants(term) {
+			products, err := s.catalog.SearchProducts(ctx, variant, shopID)
+			if err != nil {
+				return models.SearchResponse{}, err
+			}
+			for _, product := range products {
+				if criteria.MinPriceCents != nil && product.PriceCents < *criteria.MinPriceCents {
+					continue
+				}
+				if criteria.MaxPriceCents != nil && product.PriceCents > *criteria.MaxPriceCents {
+					continue
+				}
+				if criteria.MaxTotalCents != nil && product.PriceCents > *criteria.MaxTotalCents {
+					continue
+				}
+				if criteria.Currency != nil && !strings.EqualFold(product.Currency, *criteria.Currency) {
+					continue
+				}
+				if criteria.InStockOnly && product.Stock == 0 {
+					continue
+				}
+				matchedProducts[product.ID] = product
+			}
 		}
-		for _, product := range products {
-			if criteria.MinPriceCents != nil && product.PriceCents < *criteria.MinPriceCents {
-				continue
+		for id, product := range matchedProducts {
+			if _, exists := productsByID[id]; !exists {
+				productsByID[id] = product
+				matchedTermByID[id] = term
 			}
-			if criteria.MaxPriceCents != nil && product.PriceCents > *criteria.MaxPriceCents {
-				continue
-			}
-			if criteria.MaxTotalCents != nil && product.PriceCents > *criteria.MaxTotalCents {
-				continue
-			}
-			if criteria.Currency != nil && !strings.EqualFold(product.Currency, *criteria.Currency) {
-				continue
-			}
-			if criteria.InStockOnly && product.Stock == 0 {
-				continue
-			}
-			if _, exists := productsByID[product.ID]; !exists {
-				productsByID[product.ID] = product
-				matchedTermByID[product.ID] = term
-			}
-			matchCountByID[product.ID]++
+			matchCountByID[id]++
 		}
 	}
 
@@ -289,6 +295,32 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 		}
 	}
 	return searchResponse, nil
+}
+
+func productSearchVariants(term string) []string {
+	term = strings.TrimSpace(term)
+	variants := []string{term}
+	words := strings.Fields(term)
+	if len(words) == 0 {
+		return variants
+	}
+	last := words[len(words)-1]
+	lowerLast := strings.ToLower(last)
+	singular := last
+	if strings.HasSuffix(lowerLast, "ies") && len(last) > 3 {
+		singular = last[:len(last)-3] + "y"
+	} else if strings.HasSuffix(lowerLast, "s") && !strings.HasSuffix(lowerLast, "ss") && !strings.HasSuffix(lowerLast, "us") && !strings.HasSuffix(lowerLast, "is") && len(last) > 3 {
+		singular = last[:len(last)-1]
+	}
+	if singular != last {
+		normalized := append([]string(nil), words...)
+		normalized[len(normalized)-1] = singular
+		variants = append(variants, strings.Join(normalized, " "))
+		if len(words) > 1 {
+			variants = append(variants, singular)
+		}
+	}
+	return variants
 }
 
 func refersToPurchaseHistory(request string) bool {
