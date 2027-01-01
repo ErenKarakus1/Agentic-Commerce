@@ -28,3 +28,47 @@ func TestMatchingPurchaseHistoryFiltersAndLimitsNewestMatches(t *testing.T) {
 		t.Fatalf("purchase details were not preserved: %#v", got[0])
 	}
 }
+
+func TestResolveHistoryRankedItemsChoosesMostExpensiveMatchingPan(t *testing.T) {
+	criteria := models.SearchCriteria{
+		Intent:         "purchase",
+		SearchTerms:    []string{"most expensive previously purchased pan"},
+		RequestedItems: []models.RequestedSearchItem{{SearchTerm: "most expensive previously purchased pan", Quantity: 1}},
+	}
+	history := []models.PurchaseHistoryEntry{{
+		Currency: "USD",
+		Items: []models.OrderItem{
+			{ProductName: "Ceramic Mug", Quantity: 1, UnitPriceCents: 2800},
+			{ProductName: "Cast Iron Skillet", Quantity: 1, UnitPriceCents: 3200},
+			{ProductName: "Carbon Steel Frying Pan", Quantity: 1, UnitPriceCents: 4200},
+		},
+	}}
+
+	got := resolveHistoryRankedItems(criteria, history)
+	if got.RequestedItems[0].SearchTerm != "Carbon Steel Frying Pan" || got.SearchTerms[0] != "Carbon Steel Frying Pan" {
+		t.Fatalf("ranked history reference = %#v, want Carbon Steel Frying Pan", got)
+	}
+}
+
+func TestResolveHistoryRankedItemsCanChooseCheapestAndLeavesUnknownCategoryAlone(t *testing.T) {
+	criteria := models.SearchCriteria{
+		Intent:         "purchase",
+		SearchTerms:    []string{"cheapest previously purchased pan"},
+		RequestedItems: []models.RequestedSearchItem{{SearchTerm: "cheapest previously purchased pan", Quantity: 1}},
+	}
+	history := []models.PurchaseHistoryEntry{{Currency: "USD", Items: []models.OrderItem{
+		{ProductName: "Cast Iron Skillet", Quantity: 1, UnitPriceCents: 3200},
+		{ProductName: "Carbon Steel Frying Pan", Quantity: 1, UnitPriceCents: 4200},
+	}}}
+	got := resolveHistoryRankedItems(criteria, history)
+	if got.RequestedItems[0].SearchTerm != "Cast Iron Skillet" {
+		t.Fatalf("cheapest pan reference = %q, want Cast Iron Skillet", got.RequestedItems[0].SearchTerm)
+	}
+
+	criteria.RequestedItems[0].SearchTerm = "most expensive previously purchased kettle"
+	criteria.SearchTerms[0] = criteria.RequestedItems[0].SearchTerm
+	got = resolveHistoryRankedItems(criteria, history)
+	if got.RequestedItems[0].SearchTerm != "most expensive previously purchased kettle" {
+		t.Fatalf("unmatched category was rewritten to %q", got.RequestedItems[0].SearchTerm)
+	}
+}

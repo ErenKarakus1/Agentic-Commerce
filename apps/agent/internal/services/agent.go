@@ -263,6 +263,7 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 	if err != nil {
 		return models.SearchResponse{}, err
 	}
+	criteria = resolveHistoryRankedItems(criteria, history)
 	if criteria.Intent == "history" {
 		return models.SearchResponse{
 			Criteria:        criteria,
@@ -397,6 +398,94 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 		}
 	}
 	return searchResponse, nil
+}
+
+func resolveHistoryRankedItems(criteria models.SearchCriteria, history []models.PurchaseHistoryEntry) models.SearchCriteria {
+	if (criteria.Intent != "purchase" && criteria.Intent != "schedule") || len(history) == 0 {
+		return criteria
+	}
+	for i := range criteria.RequestedItems {
+		phrase := strings.ToLower(criteria.RequestedItems[i].SearchTerm)
+		direction := 0
+		for _, marker := range []string{"most expensive", "priciest", "highest priced", "highest price"} {
+			if strings.Contains(phrase, marker) {
+				direction = 1
+				break
+			}
+		}
+		if direction == 0 {
+			for _, marker := range []string{"cheapest", "least expensive", "lowest priced", "lowest price"} {
+				if strings.Contains(phrase, marker) {
+					direction = -1
+					break
+				}
+			}
+		}
+		if direction == 0 {
+			continue
+		}
+
+		categoryTerms := historicalCategoryTerms(phrase)
+		var chosenName string
+		var chosenPrice int64
+		found := false
+		for _, entry := range history {
+			for _, item := range entry.Items {
+				name := strings.TrimSpace(item.ProductName)
+				if name == "" || !historicalCategoryMatches(name, categoryTerms) {
+					continue
+				}
+				price := item.UnitPriceCents
+				if price == 0 && item.Quantity > 0 {
+					price = item.SubtotalCents / int64(item.Quantity)
+				}
+				if !found || (direction > 0 && price > chosenPrice) || (direction < 0 && price < chosenPrice) {
+					chosenName, chosenPrice, found = name, price, true
+				}
+			}
+		}
+		if found {
+			criteria.RequestedItems[i].SearchTerm = chosenName
+		}
+	}
+	if len(criteria.RequestedItems) > 0 {
+		criteria.SearchTerms = make([]string, 0, len(criteria.RequestedItems))
+		for _, item := range criteria.RequestedItems {
+			criteria.SearchTerms = append(criteria.SearchTerms, item.SearchTerm)
+		}
+	}
+	return criteria
+}
+
+func historicalCategoryTerms(phrase string) []string {
+	ignored := map[string]struct{}{
+		"most": {}, "expensive": {}, "priciest": {}, "highest": {}, "priced": {}, "price": {},
+		"cheapest": {}, "least": {}, "lowest": {}, "previously": {}, "previous": {}, "purchased": {},
+		"purchase": {}, "purchases": {}, "bought": {}, "buy": {}, "last": {}, "time": {}, "the": {},
+		"i": {}, "my": {}, "of": {}, "a": {}, "an": {}, "one": {}, "that": {}, "was": {}, "were": {},
+		"have": {}, "did": {}, "ever": {}, "item": {}, "items": {}, "product": {}, "products": {},
+	}
+	terms := make([]string, 0)
+	for _, word := range strings.FieldsFunc(phrase, func(r rune) bool { return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) }) {
+		if _, skip := ignored[word]; !skip && len(word) > 1 {
+			terms = append(terms, word)
+		}
+	}
+	return terms
+}
+
+func historicalCategoryMatches(productName string, terms []string) bool {
+	name := strings.ToLower(productName)
+	for _, term := range terms {
+		matched := strings.Contains(name, term)
+		if term == "pan" || term == "pans" || term == "skillet" || term == "skillets" {
+			matched = matched || strings.Contains(name, "pan") || strings.Contains(name, "skillet")
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
 }
 
 func matchingPurchaseHistory(history []models.PurchaseHistoryEntry, terms []string, limit int) []models.PurchaseHistoryResult {

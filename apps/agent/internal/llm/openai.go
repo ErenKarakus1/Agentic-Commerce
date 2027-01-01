@@ -278,7 +278,17 @@ func requestWithHistoryContext(requestText string, history []models.PurchaseHist
 			context.WriteString(strings.TrimSpace(item.ProductName))
 			context.WriteString(" (quantity ")
 			context.WriteString(fmt.Sprint(item.Quantity))
-			context.WriteString(")")
+			context.WriteString(", unit price ")
+			if currency := strings.ToUpper(strings.TrimSpace(entry.Currency)); currency != "" {
+				context.WriteString(currency)
+				context.WriteString(" ")
+			}
+			unitPrice := item.UnitPriceCents
+			if unitPrice == 0 && item.Quantity > 0 {
+				unitPrice = item.SubtotalCents / int64(item.Quantity)
+			}
+			context.WriteString(fmt.Sprint(unitPrice))
+			context.WriteString(" cents)")
 		}
 		context.WriteString("\n")
 	}

@@ -51,13 +51,14 @@ func TestParseProductRequestNormalizesStructuredOutput(t *testing.T) {
 		if body.Model != "test-model" {
 			t.Errorf("model = %q", body.Model)
 		}
-		if len(body.Input) != 2 || !strings.Contains(body.Input[1].Content, "Purchased at 2025-05-20T12:30:00Z: Carbon Pan (quantity 2)") {
+		if len(body.Input) != 2 || !strings.Contains(body.Input[1].Content, "Purchased at 2025-05-20T12:30:00Z: Carbon Pan (quantity 2, unit price USD 4400 cents)") {
 			t.Errorf("history was not included as context: %#v", body.Input)
 		}
 	})
 	history := []models.PurchaseHistoryEntry{{
 		PurchasedAt: time.Date(2025, time.May, 20, 12, 30, 0, 0, time.UTC),
-		Items:       []models.OrderItem{{ProductName: "Carbon Pan", Quantity: 2}},
+		Currency:    "USD",
+		Items:       []models.OrderItem{{ProductName: "Carbon Pan", Quantity: 2, UnitPriceCents: 4400}},
 	}}
 	criteria, err := parser.ParseProductRequest(context.Background(), "compare pans", history)
 	if err != nil {
