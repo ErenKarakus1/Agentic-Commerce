@@ -34,8 +34,8 @@ func (s *CatalogService) CreateShop(ctx context.Context, req models.CreateShopRe
 	return s.repository.CreateShop(ctx, req)
 }
 
-func (s *CatalogService) ListProducts(ctx context.Context, shopID uuid.UUID, query string) ([]models.Product, error) {
-	return s.repository.ListProducts(ctx, shopID, query)
+func (s *CatalogService) ListProducts(ctx context.Context, shopID uuid.UUID, query string, includeArchived bool) ([]models.Product, error) {
+	return s.repository.ListProducts(ctx, shopID, query, includeArchived)
 }
 
 func (s *CatalogService) GetProduct(ctx context.Context, productID uuid.UUID) (models.Product, error) {

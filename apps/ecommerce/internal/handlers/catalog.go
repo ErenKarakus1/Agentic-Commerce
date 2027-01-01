@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/ecommerce/internal/models"
@@ -242,6 +243,12 @@ func createShopHandler(service *services.CatalogService) gin.HandlerFunc {
 
 func listProductsHandler(service *services.CatalogService) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
+		includeArchived := false
+		if value := ctx.Query("include_archived"); value != "" {
+			parsed, err := strconv.ParseBool(value)
+			if err != nil { ctx.JSON(http.StatusBadRequest, gin.H{"error": "include_archived must be a boolean"}); return }
+			includeArchived = parsed
+		}
 		shopID := uuid.Nil
 		if value := ctx.Query("shop_id"); value != "" {
 			parsed, err := uuid.Parse(value)
@@ -251,7 +258,7 @@ func listProductsHandler(service *services.CatalogService) gin.HandlerFunc {
 			}
 			shopID = parsed
 		}
-		products, err := service.ListProducts(ctx.Request.Context(), shopID, ctx.Query("q"))
+		products, err := service.ListProducts(ctx.Request.Context(), shopID, ctx.Query("q"), includeArchived)
 		if err != nil {
 			internalError(ctx, err)
 			return

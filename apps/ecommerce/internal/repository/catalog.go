@@ -70,13 +70,14 @@ RETURNING id, name, description, created_at`, strings.TrimSpace(req.Name), strin
 	return shop, err
 }
 
-func (r *CatalogRepository) ListProducts(ctx context.Context, shopID uuid.UUID, query string) ([]models.Product, error) {
+func (r *CatalogRepository) ListProducts(ctx context.Context, shopID uuid.UUID, query string, includeArchived bool) ([]models.Product, error) {
 	rows, err := r.pool.Query(ctx, `
 SELECT id, shop_id, name, description, price_cents, currency, stock, created_at, active
 FROM products
-WHERE active AND ($1 = '00000000-0000-0000-0000-000000000000'::uuid OR shop_id = $1)
-  AND ($2 = '' OR name ILIKE '%' || $2 || '%' OR description ILIKE '%' || $2 || '%')
-ORDER BY name, id`, shopID, strings.TrimSpace(query))
+WHERE ($2 OR active)
+  AND ($1 = '00000000-0000-0000-0000-000000000000'::uuid OR shop_id = $1)
+  AND ($3 = '' OR name ILIKE '%' || $3 || '%' OR description ILIKE '%' || $3 || '%')
+ORDER BY name, id`, shopID, includeArchived, strings.TrimSpace(query))
 	if err != nil {
 		return nil, err
 	}

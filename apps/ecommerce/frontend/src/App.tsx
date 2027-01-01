@@ -1,14 +1,14 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 
 type Shop = { id: string; name: string; description: string }
-type Product = { id: string; shop_id: string; name: string; description: string; price_cents: number; currency: string; stock: number }
+type Product = { id: string; shop_id: string; name: string; description: string; price_cents: number; currency: string; stock: number; active: boolean }
 type SearchResult = { criteria: { max_total_cents: number | null; max_price_cents: number | null; min_price_cents: number | null; currency: string | null }; results: { product: Product; shop_name: string; matched_term: string }[] }
 type Payment = { id: string; order_id: string; agent_id: string; amount_cents: number; currency: string; status: string; scheduled_at?: string; created_at: string }
 type Order = { id: string; status: string; total_cents: number; currency: string; items: { product_id: string; product_name: string; quantity: number; unit_price_cents: number; subtotal_cents: number }[] }
 type Token = { id: string; agent_id: string; max_total_cents: number; max_payment_cents: number; spent_cents: number; issued_at: string; expires_at: string; revoked_at?: string; status: string }
 type IssuedToken = { token: string; id: string; agent_id: string; max_total_cents: number; max_payment_cents: number; expires_at: string }
 type BagLine = { product: Product; quantity: number }
-type Page = 'market' | 'agent' | 'tokens'
+type Page = 'market' | 'agent' | 'manage' | 'tokens'
 
 const commerce = '/api/commerce'
 const agent = '/api/agent'
@@ -77,12 +77,13 @@ function App() {
   const bagTotal = bagItems.reduce((total, line) => total + line.product.price_cents * line.quantity, 0)
   const bagCurrency = bagItems[0]?.product.currency ?? 'USD'
 
-  async function loadCatalog(query = catalogQuery) {
+  async function loadCatalog(query = catalogQuery, includeArchived = false) {
     setCatalogBusy(true)
     setCatalogError('')
     try {
       const params = new URLSearchParams()
       if (query.trim()) params.set('q', query.trim())
+      if (includeArchived) params.set('include_archived', 'true')
       const suffix = params.size ? `?${params.toString()}` : ''
       const [nextShops, nextProducts] = await Promise.all([
         request<Shop[]>(`${commerce}/shops`),
@@ -228,8 +229,9 @@ function App() {
       <header className="topbar">
         <button className="wordmark" onClick={() => setPage('market')} aria-label="Common Market home"><span className="brand-symbol">c</span> common<span>market</span></button>
         <nav className="main-nav" aria-label="Main navigation">
-          <button className={page === 'market' ? 'nav-link active' : 'nav-link'} onClick={() => setPage('market')}>Discover</button>
+          <button className={page === 'market' ? 'nav-link active' : 'nav-link'} onClick={() => { setPage('market'); void loadCatalog('') }}>Discover</button>
           <button className={page === 'agent' ? 'nav-link active' : 'nav-link'} onClick={() => setPage('agent')}>Your agent <span className="nav-spark">✳</span></button>
+          <button className={page === 'manage' ? 'nav-link active' : 'nav-link'} onClick={() => { setPage('manage'); void loadCatalog('', true) }}>Manage</button>
           <button className={page === 'tokens' ? 'nav-link active' : 'nav-link'} onClick={() => setPage('tokens')}>Payment limits</button>
         </nav>
         <button className="bag-trigger" onClick={() => setPage('agent')}><span className="bag-icon">▱</span><span>Agent brief</span><b>{bagCount}</b></button>
@@ -301,6 +303,8 @@ function App() {
           {scheduledPayments.length > 0 && <section className="schedule-list"><div className="catalog-heading"><div><div className="section-kicker">YOUR PAYMENT CALENDAR</div><h2>Coming up, or already done.</h2></div></div><div className="schedule-table">{scheduledPayments.map((payment) => <div className="schedule-row" key={payment.id}><div><b>{money(payment.amount_cents, payment.currency)}</b><small>Order {payment.order_id.slice(0, 8)}…</small></div><span>{dateLabel(payment.scheduled_at)}</span><StatusPill status={payment.status} /><code>{payment.id.slice(0, 8)}…</code></div>)}</div></section>}
         </section>}
 
+        {page === 'manage' && <ManagePage shops={shops} products={products} onRefresh={() => loadCatalog('', true)} tell={tell} />}
+
         {page === 'tokens' && <section className="workspace-page token-page"><div className="workspace-intro token-intro"><div><div className="eyebrow"><span /> PAYMENT PROVIDER</div><h1>Clear limits.<br /><em>Good boundaries.</em></h1><p>Issue short-lived payment access for an Agent, see what each token can spend, and revoke access whenever you need.</p></div><div className="token-doodle">$<span>SPEND<br />WITH<br />CARE</span></div></div>
           <div className="admin-key-card"><div><span className="key-shield">⌑</span><div><b>Admin access</b><small>Your key stays in this browser tab and is sent only to the Payment Provider.</small></div></div><input type="password" value={adminKey} onChange={(event) => saveAdminKey(event.target.value)} placeholder="Enter X-Payment-Admin-Key" autoComplete="off" /><button className="button button-dark" onClick={() => void loadTokens()} disabled={busyAction === 'tokens'}>{busyAction === 'tokens' ? 'Loading...' : 'Load issued tokens'}</button></div>
           <div className="token-layout"><section className="token-form-card"><div className="section-kicker">ISSUE NEW ACCESS</div><h2>Set the guardrails.</h2><p>Choose the Agent identity, total budget, per-payment ceiling, and token lifetime.</p><form onSubmit={issueToken}><label>AGENT UUID<input required value={tokenForm.agent_id} onChange={(event) => setTokenForm({ ...tokenForm, agent_id: event.target.value })} placeholder="00000000-0000-0000-0000-000000000000" /></label><div className="form-pair"><label>TOTAL SPEND LIMIT<input type="number" min="0.01" step="0.01" required value={tokenForm.total} onChange={(event) => setTokenForm({ ...tokenForm, total: event.target.value })} /><small>USD value</small></label><label>PER PAYMENT LIMIT<input type="number" min="0.01" step="0.01" required value={tokenForm.perPayment} onChange={(event) => setTokenForm({ ...tokenForm, perPayment: event.target.value })} /><small>USD value</small></label></div><label>EXPIRES AFTER<select value={tokenForm.ttl} onChange={(event) => setTokenForm({ ...tokenForm, ttl: event.target.value })}><option value="300">5 minutes</option><option value="900">15 minutes</option><option value="1800">30 minutes</option><option value="3600">1 hour</option></select></label><button className="button button-dark full-button" disabled={busyAction === 'issue'}>{busyAction === 'issue' ? 'Issuing...' : <>Issue payment token <span>↗</span></>}</button></form>{newToken && <div className="issued-secret"><div className="secret-header"><span>ONE-TIME TOKEN</span><button onClick={() => { void navigator.clipboard.writeText(newToken.token); tell('Token copied.') }}>Copy</button></div><code>{newToken.token}</code><p>Copy it now and configure the Agent. This secret won’t be shown again.</p></div>}</section>
@@ -316,6 +320,78 @@ function App() {
 
 function ProductCard({ product, shopName, index, onAdd }: { product: Product; shopName: string; index: number; onAdd: (product: Product) => void }) {
   return <article className="product-card"><div className={`product-art product-tone-${index % 6}`}><div className="art-noise" /><div className={`product-object object-${index % 6}`}><span>{product.name.slice(0, 1)}</span></div><span className="product-edition">CM / {String(index + 1).padStart(2, '0')}</span><button className="favorite-button" disabled={product.stock < 1} aria-label={`Add ${product.name} to Agent brief`} onClick={() => onAdd(product)}>＋</button><span className="product-stock">{product.stock > 0 ? 'READY TO SHIP' : 'OUT OF STOCK'}</span></div><div className="product-details"><div className="product-shop-name">{shopName}</div><div className="product-name-row"><h3>{product.name}</h3><strong>{money(product.price_cents, product.currency)}</strong></div><div className="product-card-foot"><span>{product.stock > 0 ? `${product.stock} in stock` : 'Currently unavailable'}</span><button disabled={product.stock < 1} onClick={() => onAdd(product)}>Add to brief <b>↗</b></button></div></div></article>
+}
+
+function ManagePage({ shops, products, onRefresh, tell }: { shops: Shop[]; products: Product[]; onRefresh: () => Promise<void>; tell: (message: string) => void }) {
+  const [shopName, setShopName] = useState('')
+  const [shopDescription, setShopDescription] = useState('')
+  const [product, setProduct] = useState({ id: '', shop_id: '', name: '', description: '', price: '', currency: 'USD', stock: '1' })
+  const [busy, setBusy] = useState(false)
+  const editing = Boolean(product.id)
+
+  async function createShop(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    try {
+      await request<Shop>(`${commerce}/shops`, jsonBody({ name: shopName.trim(), description: shopDescription.trim() }))
+      setShopName('')
+      setShopDescription('')
+      await onRefresh()
+      tell('Shop created.')
+    } catch (error) { tell(error instanceof Error ? error.message : 'Shop could not be created') }
+    finally { setBusy(false) }
+  }
+
+  async function saveProduct(event: FormEvent) {
+    event.preventDefault()
+    if (!editing && !product.shop_id) { tell('Choose a shop for this product.'); return }
+    setBusy(true)
+    const body = { ...(editing ? {} : { shop_id: product.shop_id }), name: product.name.trim(), description: product.description.trim(), price_cents: Math.round(Number(product.price) * 100), currency: product.currency.trim().toUpperCase(), stock: Number(product.stock) }
+    try {
+      await request<Product>(editing ? `${commerce}/products/${product.id}` : `${commerce}/products`, { ...jsonBody(body), method: editing ? 'PUT' : 'POST' })
+      setProduct({ id: '', shop_id: '', name: '', description: '', price: '', currency: 'USD', stock: '1' })
+      await onRefresh()
+      tell(editing ? 'Product updated.' : 'Product added to the catalog.')
+    } catch (error) { tell(error instanceof Error ? error.message : 'Product could not be saved') }
+    finally { setBusy(false) }
+  }
+
+  function editProduct(item: Product) {
+    setProduct({ id: item.id, shop_id: item.shop_id, name: item.name, description: item.description, price: (item.price_cents / 100).toFixed(2), currency: item.currency, stock: String(item.stock) })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  async function archiveProduct(item: Product) {
+    if (!window.confirm(`Archive “${item.name}”? Existing order records will remain available.`)) return
+    setBusy(true)
+    try {
+      await request<void>(`${commerce}/products/${item.id}`, { method: 'DELETE' })
+      if (product.id === item.id) setProduct({ id: '', shop_id: '', name: '', description: '', price: '', currency: 'USD', stock: '1' })
+      await onRefresh()
+      tell('Product archived.')
+    } catch (error) { tell(error instanceof Error ? error.message : 'Product could not be archived') }
+    finally { setBusy(false) }
+  }
+
+  async function reactivateProduct(item: Product) {
+    setBusy(true)
+    try {
+      await request<Product>(`${commerce}/products/${item.id}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: item.name, description: item.description, price_cents: item.price_cents, currency: item.currency, stock: item.stock, active: true }),
+      })
+      await onRefresh()
+      tell('Product is back on the shelf.')
+    } catch (error) { tell(error instanceof Error ? error.message : 'Product could not be reactivated') }
+    finally { setBusy(false) }
+  }
+
+  return <section className="workspace-page manage-page"><div className="workspace-intro manage-intro"><div><div className="eyebrow"><span /> SHOPKEEPER DESK</div><h1>Keep the good<br /><em>things coming.</em></h1><p>Add a new shop, keep prices and stock up to date, and retire products that have had their moment.</p></div><div className="manage-doodle">✣<span>MADE<br />HERE</span></div></div>
+    <div className="manage-forms"><form className="manage-card shop-create-form" onSubmit={createShop}><div className="section-kicker">01 / OPEN A SHOP</div><h2>Bring a new shop in.</h2><p>A short name and a little introduction get it started.</p><label>SHOP NAME<input required maxLength={120} value={shopName} onChange={(event) => setShopName(event.target.value)} placeholder="e.g. Small Hours Studio" /></label><label>ABOUT THIS SHOP<textarea maxLength={2000} rows={3} value={shopDescription} onChange={(event) => setShopDescription(event.target.value)} placeholder="What makes this shop worth a visit?" /></label><button className="button button-dark full-button" disabled={busy}>{busy ? 'Saving...' : <>Create shop <span>↗</span></>}</button></form>
+      <form className="manage-card product-form" onSubmit={saveProduct}><div className="section-kicker">02 / {editing ? 'EDIT THE DETAILS' : 'ADD A FIND'}</div><h2>{editing ? 'A little update.' : 'Put something good on the shelf.'}</h2><p>{editing ? 'Changes apply to future orders. Past order snapshots stay as they were.' : 'Give the item a name, price, and a shop to call home.'}</p>{!editing && <label>SHOP<select required value={product.shop_id} onChange={(event) => setProduct({ ...product, shop_id: event.target.value })}><option value="">Choose a shop</option>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}</select></label>}<label>PRODUCT NAME<input required maxLength={160} value={product.name} onChange={(event) => setProduct({ ...product, name: event.target.value })} placeholder="e.g. Sunday Morning Mug" /></label><label>DESCRIPTION<textarea maxLength={4000} rows={3} value={product.description} onChange={(event) => setProduct({ ...product, description: event.target.value })} placeholder="A few details about the piece..." /></label><div className="form-pair"><label>PRICE<input required type="number" min="0.01" step="0.01" value={product.price} onChange={(event) => setProduct({ ...product, price: event.target.value })} /></label><label>CURRENCY<input required maxLength={3} minLength={3} value={product.currency} onChange={(event) => setProduct({ ...product, currency: event.target.value.toUpperCase() })} /></label></div><label>AVAILABLE STOCK<input required type="number" min="0" step="1" value={product.stock} onChange={(event) => setProduct({ ...product, stock: event.target.value })} /></label><div className="manage-form-actions"><button type="submit" className="button button-dark" disabled={busy}>{busy ? 'Saving...' : editing ? 'Save changes' : 'Add product'} <span>↗</span></button>{editing && <button type="button" className="button button-outline" onClick={() => setProduct({ id: '', shop_id: '', name: '', description: '', price: '', currency: 'USD', stock: '1' })}>Cancel edit</button>}</div></form>
+    </div>
+    <section className="managed-list"><div className="token-list-heading"><div><div className="section-kicker">SHOP CATALOG</div><h2>Products <span>{products.length}</span></h2></div><small className="manage-archive-hint">Archived products stay out of Discover and Agent search.</small></div>{products.length ? <div className="managed-table">{products.map((item) => <div className={item.active ? 'managed-row' : 'managed-row archived-row'} key={item.id}><div className="managed-thumb">{item.name.slice(0, 1)}</div><div className="managed-product-copy"><b>{item.name} {!item.active && <span className="archived-label">ARCHIVED</span>}</b><small>{shops.find((shop) => shop.id === item.shop_id)?.name ?? 'Shop'} · {item.stock} in stock</small></div><strong>{money(item.price_cents, item.currency)}</strong><button className="text-button" disabled={busy} onClick={() => editProduct(item)}>Edit</button>{item.active ? <button className="revoke-button" disabled={busy} onClick={() => void archiveProduct(item)}>Archive</button> : <button className="restore-button" disabled={busy} onClick={() => void reactivateProduct(item)}>Restore</button>}</div>)}</div> : <div className="token-empty"><span>✳</span><h3>No products in this shop yet.</h3><p>Create a shop, then add its first product.</p></div>}</section>
+  </section>
 }
 
 function StatusPill({ status }: { status: string }) {
