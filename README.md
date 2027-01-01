@@ -26,6 +26,9 @@
 - [Run locally](#run-locally)
 - [Configure the Agent](#configure-the-agent)
 - [Testing](#testing)
+- [Security](#security)
+- [Current Scope](#current-scope)
+- [Future Improvements](#future-improvements)
 - [API overview](#api-overview)
 - [Repository layout](#repository-layout)
 - [License](#license)
@@ -197,6 +200,34 @@ go -C tools/test-runner run . -e2e
 The E2E journey creates a uniquely named shop and product in the configured local databases. It exercises purchase and history ordering; insufficient stock; per-payment, total-budget, currency, and concurrent-spend limits; scheduled-payment limits and ordering; schedule cancellation and repeated cancellation; inventory and token-budget release; and purchase/schedule attempts after token revocation.
 
 The E2E test automatically reads `AGENT_API_KEY`, `AGENT_ID`, `ECOMMERCE_ADMIN_KEY`, `ECOMMERCE_AGENT_SERVICE_KEY`, and `PAYMENT_ADMIN_KEY` from the repository `.env`, matching the values Compose gives the services. Explicit `E2E_*` environment variables override those values. Use `E2E_ECOMMERCE_URL`, `E2E_PAYMENT_PROVIDER_URL`, and `E2E_AGENT_URL` to override the local API addresses.
+
+## Security
+
+- Agent payment tokens are generated from 256 bits of randomness. The bearer secret is shown once; the Provider stores its SHA-256 hash in PostgreSQL and Redis.
+- Tokens expire after 1–60 minutes and carry a currency, total-spend ceiling, and per-payment ceiling.
+- Redis checks and reserves spend atomically, including when requests arrive concurrently.
+- Revoking a token removes its Redis authorization, records the revocation, and cancels its unprocessed scheduled payments.
+- Admin and service API keys are compared with constant-time checks. Payment requests require a bearer token.
+- The OpenAI API key is configured server-side and is not sent to the browser.
+
+The default keys are for local development only. The Compose stack serves HTTP on local ports and does not provide production identity management, TLS termination, secret storage, or rate limiting. Do not expose it to an untrusted network with the default settings.
+
+## Current Scope
+
+- One configured Agent identity is used by the local stack; this is not a multi-user account system.
+- The Payment Provider enforces authorization and simulates payment confirmation. It does not connect to a card processor, move real money, or provide merchant settlement.
+- Orders reserve inventory when created. The Provider confirms or cancels the order when payment succeeds, fails, is revoked, or is cancelled.
+- Natural-language parsing and comparison need an OpenAI API key. Catalog, explicit checkout, and automated tests can run without one.
+- Docker Compose is a local development environment. The APIs share one PostgreSQL server with separate databases, plus one Redis service.
+
+## Future Improvements
+
+- Add user and merchant identities, per-user Agent authorization, and a production secret manager with key rotation.
+- Add HTTPS deployment guidance, request rate limits, security audit events, and operational metrics/traces.
+- Add an adapter for a real payment processor with idempotency keys, reconciliation, refunds, and settlement workflows.
+- Add fulfillment, shipping, tax, returns, and merchant order-management flows.
+- Add browser-driven UI E2E tests and CI workflows alongside the existing API E2E journey.
+- Evaluate natural-language parsing and product recommendations with a maintained test set.
 
 ## API overview
 
