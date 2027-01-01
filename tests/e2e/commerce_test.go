@@ -233,6 +233,16 @@ func TestCommerceJourney(t *testing.T) {
 	if purchased.Order.Total != 1000 {
 		t.Fatalf("purchase total = %d, want 1000", purchased.Order.Total)
 	}
+	var trackedOrder map[string]any
+	ecommerce.call(t, http.MethodGet, "/api/v1/order-tracking/"+purchased.Order.ID, nil, nil, &trackedOrder, http.StatusOK)
+	if trackedOrder["id"] != purchased.Order.ID || trackedOrder["status"] != "paid" {
+		t.Fatalf("public order tracking returned unexpected order: %#v", trackedOrder)
+	}
+	for _, internalField := range []string{"payment_reference", "product_id", "shop_id"} {
+		if _, exposed := trackedOrder[internalField]; exposed {
+			t.Fatalf("public order tracking exposed internal field %q: %#v", internalField, trackedOrder)
+		}
+	}
 	time.Sleep(10 * time.Millisecond)
 	var secondPurchase struct {
 		Order struct {

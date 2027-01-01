@@ -35,3 +35,15 @@ func TestProtectedCatalogRoutesRejectMissingKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestPublicOrderTrackingDoesNotRequireAgentServiceKey(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	RegisterCatalogRoutes(router, nil, "payment-secret", "admin-secret", "agent-secret")
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/order-tracking/not-a-uuid", nil)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body=%s", response.Code, http.StatusBadRequest, response.Body.String())
+	}
+}

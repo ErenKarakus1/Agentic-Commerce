@@ -222,7 +222,7 @@ function App() {
     setOrderLookupBusy(true)
     setLookedUpOrder(null)
     try {
-      const order = await request<Order>(`${commerce}/orders/${encodeURIComponent(orderLookupID.trim())}`)
+      const order = await request<Order>(`${commerce}/order-tracking/${encodeURIComponent(orderLookupID.trim())}`)
       setLookedUpOrder(order)
     } catch (error) { tell(error instanceof Error ? error.message : 'Order could not be found') }
     finally { setOrderLookupBusy(false) }

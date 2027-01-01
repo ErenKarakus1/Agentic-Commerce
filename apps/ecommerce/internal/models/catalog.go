@@ -72,6 +72,23 @@ type Order struct {
 	PaidAt           *time.Time  `json:"paid_at,omitempty"`
 }
 
+type OrderTrackingResponse struct {
+	ID         uuid.UUID           `json:"id"`
+	Status     string              `json:"status"`
+	Currency   string              `json:"currency"`
+	TotalCents int64               `json:"total_cents"`
+	Items      []OrderTrackingItem `json:"items"`
+	CreatedAt  time.Time           `json:"created_at"`
+	PaidAt     *time.Time          `json:"paid_at,omitempty"`
+}
+
+type OrderTrackingItem struct {
+	ProductName    string `json:"product_name"`
+	UnitPriceCents int64  `json:"unit_price_cents"`
+	Quantity       int    `json:"quantity"`
+	SubtotalCents  int64  `json:"subtotal_cents"`
+}
+
 type OrderItem struct {
 	ProductID      uuid.UUID `json:"product_id"`
 	ShopID         uuid.UUID `json:"shop_id"`

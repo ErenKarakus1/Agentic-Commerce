@@ -28,6 +28,7 @@ func RegisterCatalogRoutes(router *gin.Engine, service *services.CatalogService,
 	api.DELETE("/products/:id", archiveProductHandler(service, ecommerceAdminKey))
 	api.POST("/orders", createOrderHandler(service, agentServiceKey))
 	api.GET("/orders/:id", getOrderHandler(service, agentServiceKey))
+	api.GET("/order-tracking/:id", publicOrderTrackingHandler(service))
 	api.GET("/internal/orders/:id/payment-details", getOrderPaymentDetailsHandler(service, paymentServiceKey))
 	api.POST("/internal/orders/:id/payment-confirmation", confirmOrderPaymentHandler(service, paymentServiceKey))
 	api.POST("/internal/orders/:id/payment-cancellation", cancelOrderPaymentHandler(service, paymentServiceKey))
@@ -98,6 +99,37 @@ func getOrderHandler(service *services.CatalogService, agentServiceKey string) g
 			return
 		}
 		ctx.JSON(http.StatusOK, order)
+	}
+}
+
+func publicOrderTrackingHandler(service *services.CatalogService) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		orderID, err := uuid.Parse(ctx.Param("id"))
+		if err != nil || orderID == uuid.Nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid order id"})
+			return
+		}
+		order, err := service.GetOrder(ctx.Request.Context(), orderID)
+		if errors.Is(err, repository.ErrOrderNotFound) {
+			ctx.JSON(http.StatusNotFound, gin.H{"error": "order not found"})
+			return
+		}
+		if err != nil {
+			internalError(ctx, err)
+			return
+		}
+		items := make([]models.OrderTrackingItem, 0, len(order.Items))
+		for _, item := range order.Items {
+			items = append(items, models.OrderTrackingItem{
+				ProductName: item.ProductName, UnitPriceCents: item.UnitPriceCents,
+				Quantity: item.Quantity, SubtotalCents: item.SubtotalCents,
+			})
+		}
+		ctx.JSON(http.StatusOK, models.OrderTrackingResponse{
+			ID: order.ID, Status: order.Status, Currency: order.Currency,
+			TotalCents: order.TotalCents, Items: items,
+			CreatedAt: order.CreatedAt, PaidAt: order.PaidAt,
+		})
 	}
 }
 

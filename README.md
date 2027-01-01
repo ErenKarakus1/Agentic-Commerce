@@ -256,6 +256,8 @@ The default keys are for local development only. The Compose stack serves HTTP o
 | Ecommerce | `GET` | `/api/v1/shops`, `/api/v1/products` | Browse shops and search products |
 | Ecommerce | `POST` | `/api/v1/shops`, `/api/v1/products` | Admin catalog management |
 | Ecommerce | `POST` | `/api/v1/orders` | Create an order and reserve stock |
+| Ecommerce | `GET` | `/api/v1/order-tracking/:id` | Public order tracking by UUID; omits internal payment and catalog IDs |
+| Ecommerce | `GET` | `/api/v1/orders/:id` | Agent order lookup; requires the Agent service key |
 | Agent | `POST` | `/api/v1/search` | Parse and run a natural-language catalog request |
 | Agent | `POST` | `/api/v1/purchases` | Create and pay for an order |
 | Agent | `POST` | `/api/v1/scheduled-purchases` | Create a provider-side scheduled payment |
@@ -264,7 +266,7 @@ The default keys are for local development only. The Compose stack serves HTTP o
 | Payment Provider | `POST`, `GET`, `DELETE` | `/api/v1/agent-tokens` | Administer short-lived Agent tokens |
 | Payment Provider | `POST` | `/api/v1/payments`, `/api/v1/scheduled-payments` | Authorize a payment or schedule with a bearer token |
 
-Ecommerce and Payment Provider administration routes require their configured admin-key headers. Agent purchase, schedule, and history routes require `X-Agent-API-Key`; public search and comparison requests do not. Payment creation requires `Authorization: Bearer <agent-token>`. Service-to-service routes require service keys.
+Ecommerce and Payment Provider administration routes require their configured admin-key headers. Customer-facing order tracking is public and uses the hard-to-guess order UUID as its lookup capability; its response omits internal payment and catalog IDs. Agent order lookups and other service-to-service routes require service keys. Agent purchase, schedule, and history routes require `X-Agent-API-Key`; public search and comparison requests do not. Payment creation requires `Authorization: Bearer <agent-token>`.
 
 ## Repository layout
 
