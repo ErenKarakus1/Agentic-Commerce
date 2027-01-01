@@ -1,0 +1,327 @@
+package e2e
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+const defaultAgentID = "11111111-1111-4111-8111-111111111111"
+
+type api struct {
+	client *http.Client
+	base   string
+}
+
+func newAPI(base string) api {
+	return api{client: &http.Client{Timeout: 10 * time.Second}, base: strings.TrimRight(base, "/")}
+}
+
+func (a api) call(t *testing.T, method, path string, body any, headers map[string]string, target any, wantStatus ...int) int {
+	t.Helper()
+	var encoded *bytes.Reader
+	if body == nil {
+		encoded = bytes.NewReader(nil)
+	} else {
+		data, err := json.Marshal(body)
+		if err != nil {
+			t.Fatalf("encode %s %s: %v", method, path, err)
+		}
+		encoded = bytes.NewReader(data)
+	}
+	req, err := http.NewRequest(method, a.base+path, encoded)
+	if err != nil {
+		t.Fatalf("build %s %s: %v", method, path, err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for key, value := range headers {
+		req.Header.Set(key, value)
+	}
+	response, err := a.client.Do(req)
+	if err != nil {
+		t.Fatalf("call %s %s: %v", method, path, err)
+	}
+	defer response.Body.Close()
+	accepted := false
+	for _, status := range wantStatus {
+		accepted = accepted || response.StatusCode == status
+	}
+	if !accepted {
+		var details any
+		_ = json.NewDecoder(response.Body).Decode(&details)
+		t.Fatalf("%s %s returned %d, wanted %v: %#v", method, path, response.StatusCode, wantStatus, details)
+	}
+	if target != nil {
+		if err := json.NewDecoder(response.Body).Decode(target); err != nil {
+			t.Fatalf("decode %s %s response: %v", method, path, err)
+		}
+	}
+	return response.StatusCode
+}
+
+func env(name, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func TestCommerceJourney(t *testing.T) {
+	if os.Getenv("RUN_E2E") != "1" {
+		t.Skip("set RUN_E2E=1 to exercise the running Docker Compose stack")
+	}
+
+	ecommerce := newAPI(env("E2E_ECOMMERCE_URL", "http://localhost:8080"))
+	provider := newAPI(env("E2E_PAYMENT_PROVIDER_URL", "http://localhost:8081"))
+	agent := newAPI(env("E2E_AGENT_URL", "http://localhost:8082"))
+	ecommerceAdmin := env("E2E_ECOMMERCE_ADMIN_KEY", "local-ecommerce-admin-key")
+	providerAdmin := env("E2E_PAYMENT_ADMIN_KEY", "local-payment-admin-key")
+	agentAPIKey := env("E2E_AGENT_API_KEY", "local-agent-api-key")
+	agentID := env("E2E_AGENT_ID", defaultAgentID)
+	if !isUUID(agentID) {
+		t.Fatalf("E2E_AGENT_ID must be a UUID: %q", agentID)
+	}
+
+	for _, service := range []api{ecommerce, provider, agent} {
+		var health map[string]any
+		service.call(t, http.MethodGet, "/health", nil, nil, &health, http.StatusOK)
+	}
+
+	unique := strconv.FormatInt(time.Now().UTC().UnixNano(), 10)
+	var shop struct {
+		ID string `json:"id"`
+	}
+	ecommerce.call(t, http.MethodPost, "/api/v1/shops", map[string]any{"name": "E2E Shop " + unique, "description": "Created by the commerce journey test"}, map[string]string{"X-Ecommerce-Admin-Key": ecommerceAdmin}, &shop, http.StatusCreated)
+	if !isUUID(shop.ID) {
+		t.Fatalf("shop id is not UUID: %q", shop.ID)
+	}
+
+	var product struct {
+		ID    string `json:"id"`
+		Stock int    `json:"stock"`
+	}
+	ecommerce.call(t, http.MethodPost, "/api/v1/products", map[string]any{"shop_id": shop.ID, "name": "E2E Test Pan " + unique, "description": "Temporary integration test product", "price_cents": 500, "currency": "USD", "stock": 30}, map[string]string{"X-Ecommerce-Admin-Key": ecommerceAdmin}, &product, http.StatusCreated)
+	if !isUUID(product.ID) {
+		t.Fatalf("product id is not UUID: %q", product.ID)
+	}
+	if product.Stock != 30 {
+		t.Fatalf("new product stock = %d, want 30", product.Stock)
+	}
+
+	issueToken := func(totalLimit, paymentLimit int64) (string, string) {
+		t.Helper()
+		var issued struct {
+			ID    string `json:"id"`
+			Token string `json:"token"`
+		}
+		provider.call(t, http.MethodPost, "/api/v1/agent-tokens", map[string]any{"agent_id": agentID, "currency": "USD", "max_total_cents": totalLimit, "max_payment_cents": paymentLimit, "ttl_seconds": 3600}, map[string]string{"X-Payment-Admin-Key": providerAdmin}, &issued, http.StatusCreated)
+		if !isUUID(issued.ID) {
+			t.Fatalf("token id is not UUID: %q", issued.ID)
+		}
+		if issued.Token == "" {
+			t.Fatal("provider returned an empty one-time token")
+		}
+		return issued.ID, issued.Token
+	}
+
+	_, purchaseToken := issueToken(20000, 10000)
+	var purchased struct {
+		Order struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+			Total  int64  `json:"total_cents"`
+		} `json:"order"`
+		Payment struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"payment"`
+	}
+	agent.call(t, http.MethodPost, "/api/v1/purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 2}}, "currency": "USD"}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": purchaseToken}, &purchased, http.StatusOK, http.StatusCreated)
+	if purchased.Order.ID == "" || purchased.Payment.ID == "" || purchased.Payment.Status != "succeeded" {
+		t.Fatalf("purchase was not confirmed: %#v", purchased)
+	}
+	if purchased.Order.Total != 1000 {
+		t.Fatalf("purchase total = %d, want 1000", purchased.Order.Total)
+	}
+	time.Sleep(10 * time.Millisecond)
+	var secondPurchase struct {
+		Order struct {
+			ID string `json:"id"`
+		} `json:"order"`
+	}
+	agent.call(t, http.MethodPost, "/api/v1/purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 1}}, "currency": "USD"}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": purchaseToken}, &secondPurchase, http.StatusCreated)
+	var history []struct {
+		OrderID string `json:"order_id"`
+	}
+	agent.call(t, http.MethodGet, "/api/v1/purchase-history", nil, map[string]string{"X-Agent-API-Key": agentAPIKey}, &history, http.StatusOK)
+	if !containsOrder(history, purchased.Order.ID) {
+		t.Fatalf("purchase history did not include order %s", purchased.Order.ID)
+	}
+	if len(history) < 2 || history[0].OrderID != secondPurchase.Order.ID {
+		t.Fatalf("purchase history is not newest first: %#v", history)
+	}
+	assertStock(t, ecommerce, product.ID, 27)
+
+	_, limitedToken := issueToken(600, 600)
+	var rejected struct {
+		Code  string `json:"code"`
+		Error string `json:"error"`
+	}
+	agent.call(t, http.MethodPost, "/api/v1/purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 2}}, "currency": "USD"}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": limitedToken}, &rejected, http.StatusForbidden)
+	if rejected.Code != "payment_per_payment_limit" || !strings.Contains(rejected.Error, "per-payment limit") {
+		t.Fatalf("limit response was not actionable: %#v", rejected)
+	}
+	assertStock(t, ecommerce, product.ID, 27)
+
+	_, cancelToken := issueToken(20000, 10000)
+	var scheduled struct {
+		Order struct {
+			ID string `json:"id"`
+		} `json:"order"`
+		Payment struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"payment"`
+	}
+	agent.call(t, http.MethodPost, "/api/v1/scheduled-purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 3}}, "currency": "USD", "scheduled_at": time.Now().Add(24 * time.Hour).UTC()}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": cancelToken}, &scheduled, http.StatusCreated, http.StatusOK)
+	if scheduled.Payment.ID == "" || scheduled.Payment.Status != "scheduled" {
+		t.Fatalf("schedule was not created: %#v", scheduled)
+	}
+	var laterSchedule struct {
+		Payment struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"payment"`
+	}
+	agent.call(t, http.MethodPost, "/api/v1/scheduled-purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 2}}, "currency": "USD", "scheduled_at": time.Now().Add(48 * time.Hour).UTC()}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": cancelToken}, &laterSchedule, http.StatusCreated)
+	var schedules []struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+	}
+	agent.call(t, http.MethodGet, "/api/v1/scheduled-purchases", nil, map[string]string{"X-Agent-API-Key": agentAPIKey}, &schedules, http.StatusOK)
+	if indexOfSchedule(schedules, scheduled.Payment.ID) < 0 || indexOfSchedule(schedules, scheduled.Payment.ID) >= indexOfSchedule(schedules, laterSchedule.Payment.ID) {
+		t.Fatalf("active schedules are not shown by next due time first: %#v", schedules)
+	}
+	assertStock(t, ecommerce, product.ID, 22)
+	var cancelled struct {
+		Payment struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"payment"`
+		StockUpdates []struct {
+			ProductID string `json:"product_id"`
+			Stock     int    `json:"stock"`
+		} `json:"stock_updates"`
+	}
+	agent.call(t, http.MethodDelete, "/api/v1/scheduled-purchases/"+scheduled.Payment.ID, nil, map[string]string{"X-Agent-API-Key": agentAPIKey}, &cancelled, http.StatusOK)
+	if cancelled.Payment.Status != "cancelled" {
+		t.Fatalf("cancel returned status %q, want cancelled", cancelled.Payment.Status)
+	}
+	assertStock(t, ecommerce, product.ID, 25)
+	var cancelledLater struct {
+		Payment struct {
+			Status string `json:"status"`
+		} `json:"payment"`
+	}
+	agent.call(t, http.MethodDelete, "/api/v1/scheduled-purchases/"+laterSchedule.Payment.ID, nil, map[string]string{"X-Agent-API-Key": agentAPIKey}, &cancelledLater, http.StatusOK)
+	if cancelledLater.Payment.Status != "cancelled" {
+		t.Fatalf("second cancel returned %q", cancelledLater.Payment.Status)
+	}
+	assertStock(t, ecommerce, product.ID, 27)
+
+	tokenID, revokeToken := issueToken(20000, 10000)
+	var revokedSchedule struct {
+		Order struct {
+			ID string `json:"id"`
+		} `json:"order"`
+		Payment struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"payment"`
+	}
+	agent.call(t, http.MethodPost, "/api/v1/scheduled-purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 4}}, "currency": "USD", "scheduled_at": time.Now().Add(48 * time.Hour).UTC()}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": revokeToken}, &revokedSchedule, http.StatusCreated, http.StatusOK)
+	assertStock(t, ecommerce, product.ID, 23)
+	provider.call(t, http.MethodDelete, "/api/v1/agent-tokens/"+tokenID, nil, map[string]string{"X-Payment-Admin-Key": providerAdmin}, nil, http.StatusNoContent)
+	var scheduleStatus struct {
+		Status string `json:"status"`
+	}
+	agent.call(t, http.MethodGet, "/api/v1/scheduled-purchases/"+revokedSchedule.Payment.ID, nil, map[string]string{"X-Agent-API-Key": agentAPIKey}, &scheduleStatus, http.StatusOK)
+	if scheduleStatus.Status != "cancelled" {
+		t.Fatalf("revoked token left schedule status %q, want cancelled", scheduleStatus.Status)
+	}
+	assertStock(t, ecommerce, product.ID, 27)
+	var tokens []struct {
+		ID         string `json:"id"`
+		Status     string `json:"status"`
+		SpentCents int64  `json:"spent_cents"`
+	}
+	provider.call(t, http.MethodGet, "/api/v1/agent-tokens", nil, map[string]string{"X-Payment-Admin-Key": providerAdmin}, &tokens, http.StatusOK)
+	foundRevoked := false
+	for _, token := range tokens {
+		if token.ID == tokenID {
+			foundRevoked = token.Status == "revoked" && token.SpentCents == 0
+		}
+	}
+	if !foundRevoked {
+		t.Fatalf("revoked token %s was not listed as revoked with released spend", tokenID)
+	}
+}
+
+func containsOrder(entries []struct {
+	OrderID string `json:"order_id"`
+}, orderID string) bool {
+	for _, entry := range entries {
+		if entry.OrderID == orderID {
+			return true
+		}
+	}
+	return false
+}
+
+func indexOfSchedule(entries []struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+}, id string) int {
+	for index, entry := range entries {
+		if entry.ID == id {
+			return index
+		}
+	}
+	return -1
+}
+
+func assertStock(t *testing.T, ecommerce api, productID string, want int) {
+	t.Helper()
+	var product struct {
+		Stock int `json:"stock"`
+	}
+	ecommerce.call(t, http.MethodGet, "/api/v1/products/"+productID, nil, nil, &product, http.StatusOK)
+	if product.Stock != want {
+		t.Fatalf("product %s stock = %d, want %d", productID, product.Stock, want)
+	}
+}
+
+func isUUID(value string) bool {
+	if len(value) != 36 {
+		return false
+	}
+	for i, char := range value {
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if char != '-' {
+				return false
+			}
+			continue
+		}
+		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')) {
+			return false
+		}
+	}
+	return true
+}

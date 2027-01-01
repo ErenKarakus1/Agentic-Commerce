@@ -22,6 +22,23 @@ The API health endpoints are at `http://localhost:8080/health`, `http://localhos
 
 The stack has local development keys as defaults. To override them, copy `.env.example` to `.env` before starting Compose. These example keys and the default PostgreSQL password are for local development only; change them before exposing the stack to other machines.
 
+## Tests
+
+Run the Go unit and package tests for all three services with PowerShell:
+
+```powershell
+.\scripts\test.ps1
+```
+
+The Agent parser tests use a local fake Responses API, so they do not need an OpenAI key or network access. The end-to-end API journey exercises Ecommerce, Payment Provider, and Agent together. It creates a uniquely named shop and product in the configured local databases, so the stack must be running first:
+
+```powershell
+docker compose up -d --build
+.\scripts\test-e2e.ps1
+```
+
+The E2E test checks successful purchase and purchase history, token limit errors, schedule creation and cancellation, inventory updates, and automatic cancellation after token revocation. It uses the local Compose keys by default. For customized keys or ports, set `E2E_ECOMMERCE_URL`, `E2E_PAYMENT_PROVIDER_URL`, `E2E_AGENT_URL`, `E2E_ECOMMERCE_ADMIN_KEY`, `E2E_PAYMENT_ADMIN_KEY`, `E2E_AGENT_API_KEY`, and `E2E_AGENT_ID` in the shell before running it.
+
 ## Connect the Agent to payments
 
 The Agent identity UUID in the default Compose configuration is `11111111-1111-4111-8111-111111111111`. The Payment Provider only issues a payment token; it shows the bearer secret once.
