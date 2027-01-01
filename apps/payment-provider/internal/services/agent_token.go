@@ -51,7 +51,7 @@ func (s *TokenService) CreateAgentToken(ctx context.Context, req models.CreateAg
 			continue
 		}
 		if err != nil {
-			_, _ = s.repo.RevokeAgentToken(ctx, record.ID)
+			_ = s.repo.MarkAgentTokenRevoked(ctx, record.ID)
 			return models.CreateAgentTokenResponse{}, err
 		}
 		return models.CreateAgentTokenResponse{
@@ -67,9 +67,12 @@ func (s *TokenService) ListAgentTokens(ctx context.Context) ([]models.AgentToken
 }
 
 func (s *TokenService) RevokeAgentToken(ctx context.Context, id uuid.UUID) error {
-	hash, err := s.repo.RevokeAgentToken(ctx, id)
+	hash, err := s.repo.AgentTokenHash(ctx, id)
 	if err != nil {
 		return err
 	}
-	return s.store.RevokeAgentToken(ctx, hash)
+	if err := s.store.RevokeAgentToken(ctx, hash); err != nil {
+		return err
+	}
+	return s.repo.MarkAgentTokenRevoked(ctx, id)
 }

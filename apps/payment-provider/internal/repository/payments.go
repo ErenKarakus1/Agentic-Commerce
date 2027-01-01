@@ -2,10 +2,12 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/models"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -22,10 +24,20 @@ VALUES ($1, $2, $3, $4, $5, 0, $6, $7)`, record.ID, record.AgentID, tokenHash, r
 	return err
 }
 
-func (r *PaymentRepository) RevokeAgentToken(ctx context.Context, id uuid.UUID) (string, error) {
+var ErrAgentTokenNotFound = errors.New("agent token not found")
+
+func (r *PaymentRepository) AgentTokenHash(ctx context.Context, id uuid.UUID) (string, error) {
 	var hash string
-	err := r.pool.QueryRow(ctx, `UPDATE agent_tokens SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1 RETURNING token_hash`, id).Scan(&hash)
+	err := r.pool.QueryRow(ctx, `SELECT token_hash FROM agent_tokens WHERE id = $1 AND revoked_at IS NULL`, id).Scan(&hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrAgentTokenNotFound
+	}
 	return hash, err
+}
+
+func (r *PaymentRepository) MarkAgentTokenRevoked(ctx context.Context, id uuid.UUID) error {
+	_, err := r.pool.Exec(ctx, `UPDATE agent_tokens SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1`, id)
+	return err
 }
 
 func (r *PaymentRepository) UpdateAgentTokenSpend(ctx context.Context, id uuid.UUID, spent int64) error {

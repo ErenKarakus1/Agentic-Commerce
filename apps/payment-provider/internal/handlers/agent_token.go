@@ -2,10 +2,12 @@ package handlers
 
 import (
 	"crypto/subtle"
+	"errors"
 	"log"
 	"net/http"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/models"
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/repository"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/services"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/validations"
 	"github.com/gin-gonic/gin"
@@ -54,8 +56,11 @@ func revokeAgentTokenHandler(service *services.TokenService, adminKey string) gi
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid token id"})
 			return
 		}
-		if err := service.RevokeAgentToken(ctx.Request.Context(), id); err != nil {
+		if err := service.RevokeAgentToken(ctx.Request.Context(), id); errors.Is(err, repository.ErrAgentTokenNotFound) {
 			ctx.JSON(http.StatusNotFound, gin.H{"error": "agent token not found"})
+			return
+		} else if err != nil {
+			internalError(ctx, err)
 			return
 		}
 		ctx.Status(http.StatusNoContent)
