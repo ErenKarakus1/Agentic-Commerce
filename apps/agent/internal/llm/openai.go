@@ -259,7 +259,9 @@ func requestWithHistoryContext(requestText string, history []models.PurchaseHist
 		if i >= 10 {
 			break
 		}
-		context.WriteString("- ")
+		context.WriteString("- Purchased at ")
+		context.WriteString(entry.PurchasedAt.UTC().Format(time.RFC3339))
+		context.WriteString(": ")
 		for j, item := range entry.Items {
 			if j >= 5 {
 				break
