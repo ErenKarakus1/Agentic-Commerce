@@ -190,7 +190,7 @@ go -C tools/test-runner run .
 
 The Agent parser tests use a local fake Responses API and do not make network calls.
 
-For the cross-service E2E journey, start the Compose stack with its separate test Agent, then run:
+For the cross-service E2E journey, run the test runner with its E2E option:
 
 ```sh
 go -C tools/test-runner run . -e2e
