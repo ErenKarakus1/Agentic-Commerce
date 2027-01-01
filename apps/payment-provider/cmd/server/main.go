@@ -37,7 +37,7 @@ func main() {
 	router := gin.Default()
 	router.GET("/health", handlers.HealthHandler)
 	handlers.RegisterTokenRoutes(router, tokenService, cfg.PaymentAdminKey)
-	handlers.RegisterPaymentRoutes(router, paymentService)
+	handlers.RegisterPaymentRoutes(router, paymentService, cfg.PaymentProviderInternalKey)
 	go paymentService.RunScheduledPayments(context.Background())
 
 	if err := router.Run(cfg.HTTPAddress); err != nil {

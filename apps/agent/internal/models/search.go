@@ -97,6 +97,7 @@ type Payment struct {
 	AmountCents      int64      `json:"amount_cents"`
 	Currency         string     `json:"currency"`
 	Status           string     `json:"status"`
+	CreatedAt        time.Time  `json:"created_at"`
 	ScheduledAt      *time.Time `json:"scheduled_at,omitempty"`
 }
 

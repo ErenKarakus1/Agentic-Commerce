@@ -20,6 +20,7 @@ var ErrSearchNotConfigured = errors.New("natural-language search is not configur
 var ErrPurchaseNotConfigured = errors.New("agent payment token is not configured")
 var ErrAgentIdentityNotConfigured = errors.New("agent identity is not configured")
 var ErrPurchaseHistorySave = errors.New("purchase succeeded but history could not be saved")
+var ErrScheduledPaymentNotFound = errors.New("scheduled payment not found")
 
 type AgentService struct {
 	parser       llm.Parser
@@ -30,11 +31,11 @@ type AgentService struct {
 	history      *repository.PurchaseHistoryRepository
 }
 
-func NewAgentService(openAIKey, model, ecommerceURL, paymentProviderURL, paymentToken string, agentID uuid.UUID, history *repository.PurchaseHistoryRepository) *AgentService {
+func NewAgentService(openAIKey, model, ecommerceURL, paymentProviderURL, paymentToken, paymentProviderInternalKey string, agentID uuid.UUID, history *repository.PurchaseHistoryRepository) *AgentService {
 	return &AgentService{
 		parser:       llm.NewOpenAIParser(openAIKey, model),
 		catalog:      ecommerceclient.New(ecommerceURL),
-		payments:     paymentclient.New(paymentProviderURL),
+		payments:     paymentclient.New(paymentProviderURL, paymentProviderInternalKey),
 		paymentToken: paymentToken,
 		agentID:      agentID,
 		history:      history,
@@ -140,6 +141,30 @@ func (s *AgentService) PurchaseHistory(ctx context.Context) ([]models.PurchaseHi
 		return nil, ErrAgentIdentityNotConfigured
 	}
 	return s.history.List(ctx, s.agentID, 100)
+}
+
+func (s *AgentService) ScheduledPayment(ctx context.Context, paymentID uuid.UUID) (models.Payment, error) {
+	if paymentID == uuid.Nil {
+		return models.Payment{}, ErrScheduledPaymentNotFound
+	}
+	payment, err := s.payments.GetPayment(ctx, paymentID)
+	if errors.Is(err, paymentclient.ErrPaymentNotFound) {
+		return models.Payment{}, ErrScheduledPaymentNotFound
+	}
+	if err != nil {
+		return models.Payment{}, err
+	}
+	if payment.AgentID != s.agentID || payment.ScheduledAt == nil {
+		return models.Payment{}, ErrScheduledPaymentNotFound
+	}
+	return payment, nil
+}
+
+func (s *AgentService) ScheduledPayments(ctx context.Context) ([]models.Payment, error) {
+	if s.agentID == uuid.Nil {
+		return nil, ErrAgentIdentityNotConfigured
+	}
+	return s.payments.ListScheduledPayments(ctx, s.agentID)
 }
 
 func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (models.SearchResponse, error) {

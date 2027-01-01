@@ -7,28 +7,30 @@ import (
 )
 
 type Config struct {
-	HTTPAddress        string
-	OpenAIAPIKey       string
-	OpenAIModel        string
-	EcommerceBaseURL   string
-	PaymentProviderURL string
-	PaymentAgentToken  string
-	AgentAPIKey        string
-	AgentID            uuid.UUID
-	DatabaseURL        string
+	HTTPAddress                string
+	OpenAIAPIKey               string
+	OpenAIModel                string
+	EcommerceBaseURL           string
+	PaymentProviderURL         string
+	PaymentProviderInternalKey string
+	PaymentAgentToken          string
+	AgentAPIKey                string
+	AgentID                    uuid.UUID
+	DatabaseURL                string
 }
 
 func LoadConfig() Config {
 	return Config{
-		HTTPAddress:        envOrDefault("HTTP_ADDR", ":8082"),
-		OpenAIAPIKey:       os.Getenv("OPENAI_API_KEY"),
-		OpenAIModel:        envOrDefault("OPENAI_MODEL", "gpt-6.1-terra"),
-		EcommerceBaseURL:   envOrDefault("ECOMMERCE_BASE_URL", "http://localhost:8080"),
-		PaymentProviderURL: envOrDefault("PAYMENT_PROVIDER_URL", "http://localhost:8081"),
-		PaymentAgentToken:  os.Getenv("PAYMENT_AGENT_TOKEN"),
-		AgentAPIKey:        os.Getenv("AGENT_API_KEY"),
-		AgentID:            requiredUUID("AGENT_ID"),
-		DatabaseURL:        requiredEnv("DATABASE_URL"),
+		HTTPAddress:                envOrDefault("HTTP_ADDR", ":8082"),
+		OpenAIAPIKey:               os.Getenv("OPENAI_API_KEY"),
+		OpenAIModel:                envOrDefault("OPENAI_MODEL", "gpt-6.1-terra"),
+		EcommerceBaseURL:           envOrDefault("ECOMMERCE_BASE_URL", "http://localhost:8080"),
+		PaymentProviderURL:         envOrDefault("PAYMENT_PROVIDER_URL", "http://localhost:8081"),
+		PaymentProviderInternalKey: os.Getenv("PAYMENT_PROVIDER_INTERNAL_KEY"),
+		PaymentAgentToken:          os.Getenv("PAYMENT_AGENT_TOKEN"),
+		AgentAPIKey:                os.Getenv("AGENT_API_KEY"),
+		AgentID:                    requiredUUID("AGENT_ID"),
+		DatabaseURL:                requiredEnv("DATABASE_URL"),
 	}
 }
 

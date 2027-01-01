@@ -118,3 +118,37 @@ RETURNING id, order_id, agent_id, payment_reference, amount_cents, trim(currency
 		Scan(&payment.ID, &payment.OrderID, &payment.AgentID, &payment.PaymentReference, &payment.AmountCents, &payment.Currency, &payment.Status, &payment.CreatedAt)
 	return payment, err
 }
+
+func (r *PaymentRepository) GetPayment(ctx context.Context, paymentID uuid.UUID) (models.Payment, error) {
+	var payment models.Payment
+	err := r.pool.QueryRow(ctx, `
+SELECT id, order_id, agent_id, payment_reference, amount_cents, trim(currency), status, created_at, scheduled_at
+FROM payments WHERE id = $1`, paymentID).
+		Scan(&payment.ID, &payment.OrderID, &payment.AgentID, &payment.PaymentReference, &payment.AmountCents, &payment.Currency, &payment.Status, &payment.CreatedAt, &payment.ScheduledAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return models.Payment{}, ErrPaymentNotFound
+	}
+	return payment, err
+}
+
+func (r *PaymentRepository) ListScheduledPayments(ctx context.Context, agentID uuid.UUID, limit int) ([]models.Payment, error) {
+	rows, err := r.pool.Query(ctx, `
+SELECT id, order_id, agent_id, payment_reference, amount_cents, trim(currency), status, created_at, scheduled_at
+FROM payments WHERE agent_id = $1 AND scheduled_at IS NOT NULL
+ORDER BY scheduled_at DESC, id DESC LIMIT $2`, agentID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	payments := make([]models.Payment, 0)
+	for rows.Next() {
+		var payment models.Payment
+		if err := rows.Scan(&payment.ID, &payment.OrderID, &payment.AgentID, &payment.PaymentReference, &payment.AmountCents, &payment.Currency, &payment.Status, &payment.CreatedAt, &payment.ScheduledAt); err != nil {
+			return nil, err
+		}
+		payments = append(payments, payment)
+	}
+	return payments, rows.Err()
+}
+
+var ErrPaymentNotFound = errors.New("payment not found")

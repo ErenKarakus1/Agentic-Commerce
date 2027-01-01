@@ -80,6 +80,14 @@ func (s *PaymentService) CreatePayment(ctx context.Context, rawToken string, req
 	return s.payments.MarkPaymentSucceeded(ctx, payment.ID)
 }
 
+func (s *PaymentService) GetPayment(ctx context.Context, paymentID uuid.UUID) (models.Payment, error) {
+	return s.payments.GetPayment(ctx, paymentID)
+}
+
+func (s *PaymentService) ListScheduledPayments(ctx context.Context, agentID uuid.UUID) ([]models.Payment, error) {
+	return s.payments.ListScheduledPayments(ctx, agentID, 100)
+}
+
 func (s *PaymentService) CreateScheduledPayment(ctx context.Context, rawToken string, req models.CreateScheduledPaymentRequest) (models.Payment, error) {
 	if err := validations.ValidateCreateScheduledPaymentRequest(req); err != nil {
 		return models.Payment{}, err

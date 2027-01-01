@@ -12,6 +12,7 @@ type Config struct {
 	RedisPassword              string
 	RedisDB                    int
 	PaymentAdminKey            string
+	PaymentProviderInternalKey string
 	DatabaseURL                string
 	EcommerceBaseURL           string
 	EcommercePaymentServiceKey string
@@ -28,6 +29,7 @@ func LoadConfig() Config {
 		RedisPassword:              os.Getenv("REDIS_PASSWORD"),
 		RedisDB:                    db,
 		PaymentAdminKey:            os.Getenv("PAYMENT_ADMIN_KEY"),
+		PaymentProviderInternalKey: os.Getenv("PAYMENT_PROVIDER_INTERNAL_KEY"),
 		DatabaseURL:                requiredEnv("DATABASE_URL"),
 		EcommerceBaseURL:           envOrDefault("ECOMMERCE_BASE_URL", "http://localhost:8080"),
 		EcommercePaymentServiceKey: os.Getenv("ECOMMERCE_PAYMENT_SERVICE_KEY"),

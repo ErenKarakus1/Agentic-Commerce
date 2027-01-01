@@ -8,6 +8,7 @@ import (
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/llm"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/models"
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/paymentclient"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/services"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/validations"
 	"github.com/gin-gonic/gin"
@@ -19,6 +20,69 @@ func RegisterRoutes(router *gin.Engine, service *services.AgentService, agentAPI
 	router.POST("/api/v1/purchases", purchaseHandler(service, agentAPIKey))
 	router.POST("/api/v1/scheduled-purchases", scheduledPurchaseHandler(service, agentAPIKey))
 	router.GET("/api/v1/purchase-history", purchaseHistoryHandler(service, agentAPIKey))
+	router.GET("/api/v1/scheduled-purchases/:id", scheduledPaymentStatusHandler(service, agentAPIKey))
+	router.GET("/api/v1/scheduled-purchases", scheduledPaymentsHandler(service, agentAPIKey))
+}
+
+func scheduledPaymentsHandler(service *services.AgentService, agentAPIKey string) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		if agentAPIKey == "" {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "scheduled purchase lookup is not configured"})
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(ctx.GetHeader("X-Agent-API-Key")), []byte(agentAPIKey)) != 1 {
+			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			return
+		}
+		payments, err := service.ScheduledPayments(ctx.Request.Context())
+		if errors.Is(err, services.ErrAgentIdentityNotConfigured) {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "agent identity is not configured"})
+			return
+		}
+		if errors.Is(err, paymentclient.ErrStatusLookupNotConfigured) {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "scheduled payment lookup is not configured"})
+			return
+		}
+		if err != nil {
+			log.Printf("scheduled payment list failed: %v", err)
+			ctx.JSON(http.StatusBadGateway, gin.H{"error": "could not load scheduled payments"})
+			return
+		}
+		ctx.JSON(http.StatusOK, payments)
+	}
+}
+
+func scheduledPaymentStatusHandler(service *services.AgentService, agentAPIKey string) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		if agentAPIKey == "" {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "scheduled purchase lookup is not configured"})
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(ctx.GetHeader("X-Agent-API-Key")), []byte(agentAPIKey)) != 1 {
+			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			return
+		}
+		id, err := uuid.Parse(ctx.Param("id"))
+		if err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid payment id"})
+			return
+		}
+		payment, err := service.ScheduledPayment(ctx.Request.Context(), id)
+		if errors.Is(err, services.ErrScheduledPaymentNotFound) {
+			ctx.JSON(http.StatusNotFound, gin.H{"error": "scheduled payment not found"})
+			return
+		}
+		if errors.Is(err, paymentclient.ErrStatusLookupNotConfigured) {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "scheduled payment lookup is not configured"})
+			return
+		}
+		if err != nil {
+			log.Printf("scheduled payment lookup failed: %v", err)
+			ctx.JSON(http.StatusBadGateway, gin.H{"error": "could not load scheduled payment"})
+			return
+		}
+		ctx.JSON(http.StatusOK, payment)
+	}
 }
 
 func scheduledPurchaseHandler(service *services.AgentService, agentAPIKey string) gin.HandlerFunc {

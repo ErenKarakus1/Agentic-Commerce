@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	"crypto/subtle"
 	"errors"
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/repository"
+	"github.com/google/uuid"
 	"net/http"
 	"strings"
 
@@ -12,9 +15,63 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func RegisterPaymentRoutes(router *gin.Engine, service *services.PaymentService) {
+func RegisterPaymentRoutes(router *gin.Engine, service *services.PaymentService, internalKey string) {
 	router.POST("/api/v1/payments", createPaymentHandler(service))
 	router.POST("/api/v1/scheduled-payments", createScheduledPaymentHandler(service))
+	router.GET("/api/v1/internal/payments/:id", getPaymentHandler(service, internalKey))
+	router.GET("/api/v1/internal/agents/:agent_id/scheduled-payments", listScheduledPaymentsHandler(service, internalKey))
+}
+
+func listScheduledPaymentsHandler(service *services.PaymentService, internalKey string) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		if internalKey == "" {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "payment status lookup is not configured"})
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(ctx.GetHeader("X-Payment-Provider-Service-Key")), []byte(internalKey)) != 1 {
+			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			return
+		}
+		agentID, err := uuid.Parse(ctx.Param("agent_id"))
+		if err != nil || agentID == uuid.Nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid agent id"})
+			return
+		}
+		payments, err := service.ListScheduledPayments(ctx.Request.Context(), agentID)
+		if err != nil {
+			internalError(ctx, err)
+			return
+		}
+		ctx.JSON(http.StatusOK, payments)
+	}
+}
+
+func getPaymentHandler(service *services.PaymentService, internalKey string) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		if internalKey == "" {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "payment status lookup is not configured"})
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(ctx.GetHeader("X-Payment-Provider-Service-Key")), []byte(internalKey)) != 1 {
+			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			return
+		}
+		id, err := uuid.Parse(ctx.Param("id"))
+		if err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid payment id"})
+			return
+		}
+		payment, err := service.GetPayment(ctx.Request.Context(), id)
+		if errors.Is(err, repository.ErrPaymentNotFound) {
+			ctx.JSON(http.StatusNotFound, gin.H{"error": "payment not found"})
+			return
+		}
+		if err != nil {
+			internalError(ctx, err)
+			return
+		}
+		ctx.JSON(http.StatusOK, payment)
+	}
 }
 
 func createScheduledPaymentHandler(service *services.PaymentService) gin.HandlerFunc {
