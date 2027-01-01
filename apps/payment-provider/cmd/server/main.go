@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/config"
@@ -37,6 +38,7 @@ func main() {
 	router.GET("/health", handlers.HealthHandler)
 	handlers.RegisterTokenRoutes(router, tokenService, cfg.PaymentAdminKey)
 	handlers.RegisterPaymentRoutes(router, paymentService)
+	go paymentService.RunScheduledPayments(context.Background())
 
 	if err := router.Run(cfg.HTTPAddress); err != nil {
 		log.Fatalf("run HTTP server: %v", err)

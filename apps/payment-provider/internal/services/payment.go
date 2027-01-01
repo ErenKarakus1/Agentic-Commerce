@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -76,6 +77,64 @@ func (s *PaymentService) CreatePayment(ctx context.Context, rawToken string, req
 		return payment, fmt.Errorf("%w: %v", ErrPaymentCallbackFailed, err)
 	}
 	return s.payments.MarkPaymentSucceeded(ctx, payment.ID)
+}
+
+func (s *PaymentService) CreateScheduledPayment(ctx context.Context, rawToken string, req models.CreateScheduledPaymentRequest) (models.Payment, error) {
+	if err := validations.ValidateCreateScheduledPaymentRequest(req); err != nil {
+		return models.Payment{}, err
+	}
+	if s.ecommerceKey == "" {
+		return models.Payment{}, ErrPaymentIntegrationNotConfigured
+	}
+	if strings.TrimSpace(rawToken) == "" {
+		return models.Payment{}, redisstore.ErrInvalidAgentToken
+	}
+	req.Currency = strings.ToUpper(strings.TrimSpace(req.Currency))
+	if err := s.verifyEcommerceOrder(ctx, models.CreatePaymentRequest{
+		OrderID: req.OrderID, AmountCents: req.AmountCents, Currency: req.Currency,
+	}); err != nil {
+		return models.Payment{}, err
+	}
+
+	tokenHash := sha256.Sum256([]byte(rawToken))
+	tokenRecord, err := s.tokens.ReservePayment(ctx, hex.EncodeToString(tokenHash[:]), req.AmountCents)
+	if err != nil {
+		return models.Payment{}, err
+	}
+	reference, err := newPaymentReference()
+	if err != nil {
+		return models.Payment{}, err
+	}
+	return s.payments.CreateScheduledPayment(ctx, req, tokenRecord.AgentID, reference)
+}
+
+func (s *PaymentService) RunScheduledPayments(ctx context.Context) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		payments, err := s.payments.ListDueScheduled(ctx, 25)
+		if err != nil {
+			log.Printf("load due scheduled payments: %v", err)
+		} else {
+			for _, payment := range payments {
+				if ctx.Err() != nil {
+					return
+				}
+				if err := s.confirmEcommerceOrder(ctx, payment); err != nil {
+					log.Printf("confirm scheduled payment %d: %v", payment.ID, err)
+					continue
+				}
+				if _, err := s.payments.MarkPaymentSucceeded(ctx, payment.ID); err != nil {
+					log.Printf("mark scheduled payment %d succeeded: %v", payment.ID, err)
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func (s *PaymentService) verifyEcommerceOrder(ctx context.Context, req models.CreatePaymentRequest) error {

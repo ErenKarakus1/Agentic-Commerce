@@ -2,6 +2,7 @@ package validations
 
 import (
 	"errors"
+	"time"
 	"unicode"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/models"
@@ -23,6 +24,22 @@ func ValidateCreatePaymentRequest(req models.CreatePaymentRequest) error {
 		if char > unicode.MaxASCII || !unicode.IsLetter(char) {
 			return errors.New("currency must be a 3-letter code")
 		}
+	}
+	return nil
+}
+
+func ValidateCreateScheduledPaymentRequest(req models.CreateScheduledPaymentRequest) error {
+	if err := ValidateCreatePaymentRequest(models.CreatePaymentRequest{
+		OrderID: req.OrderID, AmountCents: req.AmountCents, Currency: req.Currency,
+	}); err != nil {
+		return err
+	}
+	now := time.Now()
+	if !req.ScheduledAt.After(now) {
+		return errors.New("scheduled_at must be in the future")
+	}
+	if req.ScheduledAt.After(now.Add(365 * 24 * time.Hour)) {
+		return errors.New("scheduled_at cannot be more than one year away")
 	}
 	return nil
 }
