@@ -1,0 +1,66 @@
+package validations
+
+import (
+	"errors"
+	"strings"
+
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/models"
+)
+
+func ValidateSearchRequest(req models.SearchRequest) error {
+	if strings.TrimSpace(req.Request) == "" {
+		return errors.New("request is required")
+	}
+	if len([]rune(req.Request)) > 2000 {
+		return errors.New("request must be at most 2000 characters")
+	}
+	return nil
+}
+
+func ValidateSearchCriteria(criteria models.SearchCriteria) error {
+	if criteria.Intent != "search" && criteria.Intent != "compare" {
+		return errors.New("intent must be search or compare")
+	}
+	if len(criteria.SearchTerms) == 0 || len(criteria.SearchTerms) > 5 {
+		return errors.New("one to five search terms are required")
+	}
+	if criteria.Intent == "compare" && len(criteria.SearchTerms) < 2 {
+		return errors.New("a comparison requires at least two product terms")
+	}
+	seenTerms := make(map[string]struct{}, len(criteria.SearchTerms))
+	for _, term := range criteria.SearchTerms {
+		term = strings.TrimSpace(term)
+		if term == "" || len([]rune(term)) > 120 {
+			return errors.New("search terms must be between 1 and 120 characters")
+		}
+		key := strings.ToLower(term)
+		if _, exists := seenTerms[key]; exists {
+			return errors.New("search terms must be unique")
+		}
+		seenTerms[key] = struct{}{}
+	}
+	if criteria.MinPriceCents != nil && *criteria.MinPriceCents < 0 {
+		return errors.New("min_price_cents cannot be negative")
+	}
+	if criteria.MaxPriceCents != nil && *criteria.MaxPriceCents < 0 {
+		return errors.New("max_price_cents cannot be negative")
+	}
+	if criteria.MinPriceCents != nil && criteria.MaxPriceCents != nil && *criteria.MinPriceCents > *criteria.MaxPriceCents {
+		return errors.New("minimum price cannot exceed maximum price")
+	}
+	if criteria.Currency != nil {
+		currency := strings.TrimSpace(*criteria.Currency)
+		if len(currency) != 3 {
+			return errors.New("currency must be a 3-letter code")
+		}
+		for _, char := range currency {
+			if char < 'A' || (char > 'Z' && char < 'a') || char > 'z' {
+				return errors.New("currency must be a 3-letter code")
+			}
+		}
+	}
+	if criteria.SortBy != "relevance" && criteria.SortBy != "price_asc" && criteria.SortBy != "price_desc" {
+		return errors.New("sort_by is not supported")
+	}
+	return nil
+}
