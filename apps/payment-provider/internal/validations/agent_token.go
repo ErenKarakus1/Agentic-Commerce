@@ -5,6 +5,7 @@ import (
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/models"
 	"github.com/google/uuid"
+	"unicode"
 )
 
 const (
@@ -15,6 +16,14 @@ const (
 func ValidateCreateAgentTokenRequest(req models.CreateAgentTokenRequest) error {
 	if req.AgentID == uuid.Nil {
 		return errors.New("agent_id must be a UUID")
+	}
+	if len(req.Currency) != 3 {
+		return errors.New("currency must be a 3-letter code")
+	}
+	for _, char := range req.Currency {
+		if char > unicode.MaxASCII || !unicode.IsLetter(char) {
+			return errors.New("currency must be a 3-letter code")
+		}
 	}
 	if req.MaxTotalCents <= 0 || req.MaxTotalCents > MaxSafeCents {
 		return errors.New("max_total_cents is outside the supported range")

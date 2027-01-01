@@ -136,6 +136,8 @@ func writePaymentError(ctx *gin.Context, err error) {
 		ctx.JSON(http.StatusForbidden, gin.H{"error": "payment exceeds token per-payment limit"})
 	case errors.Is(err, redisstore.ErrTotalSpendLimit):
 		ctx.JSON(http.StatusForbidden, gin.H{"error": "payment exceeds token total spend limit"})
+	case errors.Is(err, redisstore.ErrTokenCurrencyMismatch):
+		ctx.JSON(http.StatusForbidden, gin.H{"error": "payment currency does not match token currency"})
 	case errors.Is(err, services.ErrPaymentIntegrationNotConfigured):
 		ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "ecommerce payment callback is not configured"})
 	case errors.Is(err, services.ErrEcommerceOrderNotFound):

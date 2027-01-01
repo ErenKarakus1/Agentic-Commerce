@@ -19,8 +19,8 @@ func NewPaymentRepository(pool *pgxpool.Pool) *PaymentRepository {
 
 func (r *PaymentRepository) CreateAgentToken(ctx context.Context, record models.AgentTokenRecord, tokenHash string) error {
 	_, err := r.pool.Exec(ctx, `
-INSERT INTO agent_tokens(id, agent_id, token_hash, max_total_cents, max_payment_cents, spent_cents, issued_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, 0, $6, $7)`, record.ID, record.AgentID, tokenHash, record.MaxTotalCents, record.MaxPaymentCents, record.IssuedAt, record.ExpiresAt)
+INSERT INTO agent_tokens(id, agent_id, token_hash, currency, max_total_cents, max_payment_cents, spent_cents, issued_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8)`, record.ID, record.AgentID, tokenHash, record.Currency, record.MaxTotalCents, record.MaxPaymentCents, record.IssuedAt, record.ExpiresAt)
 	return err
 }
 
@@ -47,7 +47,7 @@ func (r *PaymentRepository) UpdateAgentTokenSpend(ctx context.Context, id uuid.U
 
 func (r *PaymentRepository) ListAgentTokens(ctx context.Context) ([]models.AgentTokenSummary, error) {
 	rows, err := r.pool.Query(ctx, `
-SELECT id, agent_id, max_total_cents, max_payment_cents, spent_cents, issued_at, expires_at, revoked_at,
+SELECT id, agent_id, trim(currency), max_total_cents, max_payment_cents, spent_cents, issued_at, expires_at, revoked_at,
  CASE WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at <= now() THEN 'expired' WHEN spent_cents >= max_total_cents THEN 'exhausted' ELSE 'active' END
 FROM agent_tokens ORDER BY issued_at DESC, id`)
 	if err != nil {
@@ -57,7 +57,7 @@ FROM agent_tokens ORDER BY issued_at DESC, id`)
 	tokens := make([]models.AgentTokenSummary, 0)
 	for rows.Next() {
 		var token models.AgentTokenSummary
-		if err := rows.Scan(&token.ID, &token.AgentID, &token.MaxTotalCents, &token.MaxPaymentCents, &token.SpentCents, &token.IssuedAt, &token.ExpiresAt, &token.RevokedAt, &token.Status); err != nil {
+		if err := rows.Scan(&token.ID, &token.AgentID, &token.Currency, &token.MaxTotalCents, &token.MaxPaymentCents, &token.SpentCents, &token.IssuedAt, &token.ExpiresAt, &token.RevokedAt, &token.Status); err != nil {
 			return nil, err
 		}
 		tokens = append(tokens, token)

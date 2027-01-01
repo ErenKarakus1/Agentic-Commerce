@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/models"
@@ -16,6 +17,7 @@ var ErrTokenCollision = errors.New("generated token already exists")
 var ErrInvalidAgentToken = errors.New("agent token is invalid or expired")
 var ErrPerPaymentLimit = errors.New("payment exceeds the token per-payment limit")
 var ErrTotalSpendLimit = errors.New("payment exceeds the token total spend limit")
+var ErrTokenCurrencyMismatch = errors.New("payment currency does not match the token currency")
 
 type TokenStore struct{ client *redis.Client }
 
@@ -24,6 +26,8 @@ local raw = redis.call('GET', KEYS[1])
 if not raw then return {'missing'} end
 local record = cjson.decode(raw)
 local amount = tonumber(ARGV[1])
+record.currency = record.currency or 'USD'
+if string.upper(record.currency) ~= string.upper(ARGV[2]) then return {'currency_mismatch'} end
 if amount > tonumber(record.max_payment_cents) then return {'per_payment_limit'} end
 local spent = tonumber(record.spent_cents)
 if spent + amount > tonumber(record.max_total_cents) then return {'total_limit'} end
@@ -64,8 +68,8 @@ func (s *TokenStore) RevokeAgentToken(ctx context.Context, tokenHash string) err
 	return s.client.Del(ctx, "payment:agent-token:"+tokenHash).Err()
 }
 
-func (s *TokenStore) ReservePayment(ctx context.Context, tokenHash string, amountCents int64) (models.AgentTokenRecord, error) {
-	result, err := reservePaymentScript.Run(ctx, s.client, []string{"payment:agent-token:" + tokenHash}, strconv.FormatInt(amountCents, 10)).Slice()
+func (s *TokenStore) ReservePayment(ctx context.Context, tokenHash string, amountCents int64, currency string) (models.AgentTokenRecord, error) {
+	result, err := reservePaymentScript.Run(ctx, s.client, []string{"payment:agent-token:" + tokenHash}, strconv.FormatInt(amountCents, 10), strings.ToUpper(currency)).Slice()
 	if err != nil {
 		return models.AgentTokenRecord{}, fmt.Errorf("reserve token budget: %w", err)
 	}
@@ -80,6 +84,8 @@ func (s *TokenStore) ReservePayment(ctx context.Context, tokenHash string, amoun
 		return models.AgentTokenRecord{}, ErrPerPaymentLimit
 	case "total_limit":
 		return models.AgentTokenRecord{}, ErrTotalSpendLimit
+	case "currency_mismatch":
+		return models.AgentTokenRecord{}, ErrTokenCurrencyMismatch
 	case "reserved":
 		if len(result) < 2 {
 			return models.AgentTokenRecord{}, errors.New("missing reserved token record")

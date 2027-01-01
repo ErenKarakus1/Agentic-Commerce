@@ -58,7 +58,7 @@ func (s *PaymentService) CreatePayment(ctx context.Context, rawToken string, req
 	}
 
 	tokenHash := sha256.Sum256([]byte(rawToken))
-	tokenRecord, err := s.tokens.ReservePayment(ctx, hex.EncodeToString(tokenHash[:]), req.AmountCents)
+	tokenRecord, err := s.tokens.ReservePayment(ctx, hex.EncodeToString(tokenHash[:]), req.AmountCents, req.Currency)
 	if err != nil {
 		return models.Payment{}, err
 	}
@@ -106,7 +106,7 @@ func (s *PaymentService) CreateScheduledPayment(ctx context.Context, rawToken st
 	}
 
 	tokenHash := sha256.Sum256([]byte(rawToken))
-	tokenRecord, err := s.tokens.ReservePayment(ctx, hex.EncodeToString(tokenHash[:]), req.AmountCents)
+	tokenRecord, err := s.tokens.ReservePayment(ctx, hex.EncodeToString(tokenHash[:]), req.AmountCents, req.Currency)
 	if err != nil {
 		return models.Payment{}, err
 	}

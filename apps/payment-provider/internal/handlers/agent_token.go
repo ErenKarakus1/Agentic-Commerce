@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/models"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/payment-provider/internal/repository"
@@ -78,6 +79,7 @@ func createAgentTokenHandler(service *services.TokenService, adminKey string) gi
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
 			return
 		}
+		req.Currency = strings.ToUpper(strings.TrimSpace(req.Currency))
 		if err := validations.ValidateCreateAgentTokenRequest(req); err != nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return

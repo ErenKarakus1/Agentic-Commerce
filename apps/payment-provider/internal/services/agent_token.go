@@ -41,6 +41,7 @@ func (s *TokenService) CreateAgentToken(ctx context.Context, req models.CreateAg
 		expiresAt := time.Now().UTC().Add(ttl)
 		record := models.AgentTokenRecord{
 			ID: uuid.New(), AgentID: req.AgentID, IssuedAt: time.Now().UTC(), MaxTotalCents: req.MaxTotalCents,
+			Currency:        req.Currency,
 			MaxPaymentCents: req.MaxPaymentCents, SpentCents: 0, ExpiresAt: expiresAt,
 		}
 		if err := s.repo.CreateAgentToken(ctx, record, hex.EncodeToString(hash[:])); err != nil {
@@ -55,7 +56,7 @@ func (s *TokenService) CreateAgentToken(ctx context.Context, req models.CreateAg
 			return models.CreateAgentTokenResponse{}, err
 		}
 		return models.CreateAgentTokenResponse{
-			Token: secret, ID: record.ID, AgentID: record.AgentID, MaxTotalCents: record.MaxTotalCents,
+			Token: secret, ID: record.ID, AgentID: record.AgentID, Currency: record.Currency, MaxTotalCents: record.MaxTotalCents,
 			MaxPaymentCents: record.MaxPaymentCents, ExpiresAt: record.ExpiresAt,
 		}, nil
 	}
