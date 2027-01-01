@@ -193,10 +193,11 @@ The Agent parser tests use a local fake Responses API and do not make network ca
 For the cross-service E2E journey, start the Compose stack with its separate test Agent, then run:
 
 ```sh
-docker compose --profile e2e up -d --build
 go -C tools/test-runner run . -e2e
 go -C tools/test-runner run . -e2e-cleanup
 ```
+
+The `-e2e` option builds and starts the required Compose services with the E2E profile before running the test journey. Docker Desktop or another Docker Compose runtime must already be running.
 
 The E2E journey creates a uniquely named shop and product in the configured local databases. It exercises purchase and history ordering; insufficient stock; per-payment, total-budget, currency, and concurrent-spend limits; scheduled-payment limits and ordering; schedule cancellation and repeated cancellation; inventory and token-budget release; and purchase/schedule attempts after token revocation.
 

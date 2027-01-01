@@ -30,6 +30,17 @@ func main() {
 		}
 		return
 	}
+	if *e2e {
+		command := exec.Command("docker", "compose", "--profile", "e2e", "up", "-d", "--build")
+		command.Dir = root
+		command.Stdout = os.Stdout
+		command.Stderr = os.Stderr
+		command.Stdin = os.Stdin
+		if err := command.Run(); err != nil {
+			fmt.Fprintf(os.Stderr, "could not start E2E Compose stack: %v\n", err)
+			os.Exit(1)
+		}
+	}
 
 	modules := []string{
 		"apps/ecommerce",
