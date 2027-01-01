@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -87,6 +88,65 @@ func env(name, fallback string) string {
 	return fallback
 }
 
+func configuredValue(e2eName, composeName, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(e2eName)); value != "" {
+		return value
+	}
+	if value := strings.TrimSpace(os.Getenv(composeName)); value != "" {
+		return value
+	}
+	if value := strings.TrimSpace(readRepositoryEnv()[composeName]); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func readRepositoryEnv() map[string]string {
+	directory, err := os.Getwd()
+	if err != nil {
+		return nil
+	}
+	for {
+		composePath := filepath.Join(directory, "compose.yaml")
+		if _, err := os.Stat(composePath); err == nil {
+			values, _ := readDotEnv(filepath.Join(directory, ".env"))
+			return values
+		}
+		parent := filepath.Dir(directory)
+		if parent == directory {
+			return nil
+		}
+		directory = parent
+	}
+}
+
+func readDotEnv(path string) (map[string]string, error) {
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	values := make(map[string]string)
+	for _, line := range strings.Split(string(contents), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		key, value, ok := strings.Cut(line, "=")
+		if !ok || strings.TrimSpace(key) == "" {
+			continue
+		}
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if len(value) >= 2 && ((value[0] == '\'' && value[len(value)-1] == '\'') || (value[0] == '"' && value[len(value)-1] == '"')) {
+			value = value[1 : len(value)-1]
+		} else if comment := strings.Index(value, " #"); comment >= 0 {
+			value = strings.TrimSpace(value[:comment])
+		}
+		values[key] = value
+	}
+	return values, nil
+}
+
 func TestCommerceJourney(t *testing.T) {
 	if os.Getenv("RUN_E2E") != "1" {
 		t.Skip("set RUN_E2E=1 to exercise the running Docker Compose stack")
@@ -95,11 +155,11 @@ func TestCommerceJourney(t *testing.T) {
 	ecommerce := newAPI(env("E2E_ECOMMERCE_URL", "http://localhost:8080"))
 	provider := newAPI(env("E2E_PAYMENT_PROVIDER_URL", "http://localhost:8081"))
 	agent := newAPI(env("E2E_AGENT_URL", "http://localhost:8082"))
-	ecommerceAdmin := env("E2E_ECOMMERCE_ADMIN_KEY", "local-ecommerce-admin-key")
-	ecommerceAgentKey := env("E2E_ECOMMERCE_AGENT_SERVICE_KEY", "local-agent-commerce-key")
-	providerAdmin := env("E2E_PAYMENT_ADMIN_KEY", "local-payment-admin-key")
-	agentAPIKey := env("E2E_AGENT_API_KEY", "local-agent-api-key")
-	agentID := env("E2E_AGENT_ID", defaultAgentID)
+	ecommerceAdmin := configuredValue("E2E_ECOMMERCE_ADMIN_KEY", "ECOMMERCE_ADMIN_KEY", "local-ecommerce-admin-key")
+	ecommerceAgentKey := configuredValue("E2E_ECOMMERCE_AGENT_SERVICE_KEY", "ECOMMERCE_AGENT_SERVICE_KEY", "local-agent-commerce-key")
+	providerAdmin := configuredValue("E2E_PAYMENT_ADMIN_KEY", "PAYMENT_ADMIN_KEY", "local-payment-admin-key")
+	agentAPIKey := configuredValue("E2E_AGENT_API_KEY", "AGENT_API_KEY", "local-agent-api-key")
+	agentID := configuredValue("E2E_AGENT_ID", "AGENT_ID", defaultAgentID)
 	if !isUUID(agentID) {
 		t.Fatalf("E2E_AGENT_ID must be a UUID: %q", agentID)
 	}

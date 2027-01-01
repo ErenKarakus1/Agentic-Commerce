@@ -81,27 +81,21 @@ flowchart LR
 ### Scheduled payment lifecycle
 
 ```mermaid
-sequenceDiagram
-    actor User
-    participant Agent
-    participant Shop as Ecommerce
-    participant Pay as Payment Provider
-    participant Redis
-
-    User->>Agent: Schedule a purchase
-    Agent->>Shop: Create order and reserve stock
-    Shop-->>Agent: Pending-payment order
-    Agent->>Pay: Create schedule with short-lived token
-    Pay->>Redis: Reserve token budget
-    Pay-->>Agent: Scheduled payment ID
-    Note over Agent,Pay: The payment is stored provider-side; the tab may close
-    Pay->>Pay: At due time, verify token and claim schedule
-    Pay->>Shop: Confirm order payment
-    Shop-->>Pay: Order paid
-    Pay->>Redis: Finalize spend
+flowchart TD
+    A[User asks Agent to schedule a purchase] --> B[Agent creates an Ecommerce order]
+    B --> C[Stock is reserved]
+    C --> D[Payment Provider stores the schedule]
+    D --> E[Provider reserves token budget in Redis]
+    E --> F[At the due time, Provider checks token and claims schedule]
+    F --> G{Token is usable?}
+    G -->|Yes| H[Provider confirms payment with Ecommerce]
+    H --> I[Order is paid and token spend is finalized]
+    G -->|No| J[Provider cancels the Ecommerce order]
+    K[User cancels before processing] --> J
+    J --> L[Stock and token budget are released]
 ```
 
-If a schedule is cancelled or its token is revoked before processing, the Provider asks Ecommerce to cancel the pending order and release stock. It also releases the token’s reserved budget. A payment that has already entered processing can complete.
+The schedule lives in the Payment Provider, so the browser tab may close after it is created. If a schedule is cancelled or its token is revoked before processing, the Provider asks Ecommerce to cancel the pending order and release stock. It also releases the token’s reserved budget. A payment that has already entered processing can complete.
 
 ## Technology
 
@@ -202,7 +196,7 @@ go -C tools/test-runner run . -e2e
 
 The E2E journey creates a uniquely named shop and product in the configured local databases. It exercises purchase and history ordering; insufficient stock; per-payment, total-budget, currency, and concurrent-spend limits; scheduled-payment limits and ordering; schedule cancellation and repeated cancellation; inventory and token-budget release; and purchase/schedule attempts after token revocation.
 
-The E2E runner uses the local Compose keys by default. Override `E2E_ECOMMERCE_URL`, `E2E_PAYMENT_PROVIDER_URL`, `E2E_AGENT_URL`, `E2E_ECOMMERCE_ADMIN_KEY`, `E2E_ECOMMERCE_AGENT_SERVICE_KEY`, `E2E_PAYMENT_ADMIN_KEY`, `E2E_AGENT_API_KEY`, or `E2E_AGENT_ID` in the environment when using custom settings.
+The E2E test automatically reads `AGENT_API_KEY`, `AGENT_ID`, `ECOMMERCE_ADMIN_KEY`, `ECOMMERCE_AGENT_SERVICE_KEY`, and `PAYMENT_ADMIN_KEY` from the repository `.env`, matching the values Compose gives the services. Explicit `E2E_*` environment variables override those values. Use `E2E_ECOMMERCE_URL`, `E2E_PAYMENT_PROVIDER_URL`, and `E2E_AGENT_URL` to override the local API addresses.
 
 ## API overview
 
