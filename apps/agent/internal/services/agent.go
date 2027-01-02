@@ -314,19 +314,7 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 				return models.SearchResponse{}, err
 			}
 			for _, product := range products {
-				if criteria.MinPriceCents != nil && product.PriceCents < *criteria.MinPriceCents {
-					continue
-				}
-				if criteria.MaxPriceCents != nil && product.PriceCents > *criteria.MaxPriceCents {
-					continue
-				}
-				if criteria.MaxTotalCents != nil && product.PriceCents > *criteria.MaxTotalCents {
-					continue
-				}
-				if criteria.Currency != nil && !strings.EqualFold(product.Currency, *criteria.Currency) {
-					continue
-				}
-				if criteria.InStockOnly && product.Stock == 0 {
+				if !productMatchesCriteria(product, criteria, term) {
 					continue
 				}
 				matchedProducts[product.ID] = product
@@ -357,7 +345,7 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 					if !exists {
 						continue
 					}
-					if !productMatchesCriteria(product, criteria) {
+					if !productMatchesCriteria(product, criteria, term) {
 						continue
 					}
 					if productsByTerm[term] == nil {
@@ -424,15 +412,27 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 	return searchResponse, nil
 }
 
-func productMatchesCriteria(product models.Product, criteria models.SearchCriteria) bool {
+func productMatchesCriteria(product models.Product, criteria models.SearchCriteria, term string) bool {
 	if criteria.MinPriceCents != nil && product.PriceCents < *criteria.MinPriceCents {
 		return false
 	}
 	if criteria.MaxPriceCents != nil && product.PriceCents > *criteria.MaxPriceCents {
 		return false
 	}
-	if criteria.MaxTotalCents != nil && product.PriceCents > *criteria.MaxTotalCents {
-		return false
+	if criteria.MaxTotalCents != nil {
+		quantity := criteria.Quantity
+		for _, requested := range criteria.RequestedItems {
+			if strings.EqualFold(requested.SearchTerm, term) {
+				quantity = requested.Quantity
+				break
+			}
+		}
+		if quantity < 1 {
+			quantity = 1
+		}
+		if product.PriceCents > *criteria.MaxTotalCents/int64(quantity) {
+			return false
+		}
 	}
 	if criteria.Currency != nil && !strings.EqualFold(product.Currency, *criteria.Currency) {
 		return false

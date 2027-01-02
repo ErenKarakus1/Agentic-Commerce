@@ -64,6 +64,17 @@ func TestProductSearchVariantsPreserveMultiwordContext(t *testing.T) {
 	}
 }
 
+func TestProductMatchesCriteriaAppliesTotalBudgetToQuantity(t *testing.T) {
+	maxTotal := int64(5000)
+	criteria := models.SearchCriteria{Intent: "search", Quantity: 2, MaxTotalCents: &maxTotal}
+	if productMatchesCriteria(models.Product{PriceCents: 2800}, criteria, "desk lamps") {
+		t.Fatal("two $28 lamps should not fit a $50 total budget")
+	}
+	if !productMatchesCriteria(models.Product{PriceCents: 2400}, criteria, "desk lamps") {
+		t.Fatal("two $24 lamps should fit a $50 total budget")
+	}
+}
+
 func TestSearchUsesCatalogAwareResolutionForUnmatchedTerms(t *testing.T) {
 	shopID := uuid.New()
 	castIronID, stainlessID := uuid.New(), uuid.New()
