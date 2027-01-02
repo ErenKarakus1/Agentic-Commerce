@@ -105,7 +105,11 @@ func (c *Client) GetOrder(ctx context.Context, orderID uuid.UUID) (models.Order,
 
 func (c *Client) CreateOrder(ctx context.Context, req models.CreatePurchaseRequest, idempotencyKey uuid.UUID) (models.Order, error) {
 	var order models.Order
-	if err := c.postJSONWithHeaders(ctx, "/api/v1/orders", req, &order, map[string]string{"Idempotency-Key": idempotencyKey.String()}); err != nil {
+	headers := map[string]string{}
+	if idempotencyKey != uuid.Nil {
+		headers["Idempotency-Key"] = idempotencyKey.String()
+	}
+	if err := c.postJSONWithHeaders(ctx, "/api/v1/orders", req, &order, headers); err != nil {
 		return models.Order{}, err
 	}
 	return order, nil

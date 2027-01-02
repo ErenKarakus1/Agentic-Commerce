@@ -58,6 +58,23 @@ func TestClientCreateOrderUsesAgentServiceKey(t *testing.T) {
 	}
 }
 
+func TestClientCreateOrderOmitsEmptyIdempotencyKey(t *testing.T) {
+	var gotIdempotencyKey string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotIdempotencyKey = r.Header.Get("Idempotency-Key")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"11111111-1111-4111-8111-111111111111","status":"pending_payment","currency":"USD","total_cents":100,"items":[]}`))
+	}))
+	defer server.Close()
+	_, err := New(server.URL, "agent-secret").CreateOrder(context.Background(), models.CreatePurchaseRequest{Items: []models.CreatePurchaseItemRequest{{ProductID: uuid.New(), Quantity: 1}}}, uuid.Nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotIdempotencyKey != "" {
+		t.Fatalf("Idempotency-Key = %q, want omitted", gotIdempotencyKey)
+	}
+}
+
 func TestClientGetOrderUsesAgentServiceKey(t *testing.T) {
 	var gotKey string
 	var gotPath string
