@@ -37,8 +37,9 @@ func TestMatchingPurchaseHistoryFiltersAndLimitsNewestMatches(t *testing.T) {
 }
 
 type catalogResolverStub struct {
-	criteria models.SearchCriteria
-	matches  map[string][]uuid.UUID
+	criteria   models.SearchCriteria
+	matches    map[string][]uuid.UUID
+	comparison *models.ProductComparison
 }
 
 func (s catalogResolverStub) ParseProductRequest(context.Context, string, []models.PurchaseHistoryEntry) (models.SearchCriteria, error) {
@@ -49,8 +50,16 @@ func (s catalogResolverStub) ResolveProductMatches(_ context.Context, phrase str
 	return s.matches[phrase], nil
 }
 
+func (s catalogResolverStub) CompareProducts(context.Context, string, []models.MatchedProduct) (models.ProductComparison, error) {
+	if s.comparison == nil {
+		return models.ProductComparison{}, nil
+	}
+	return *s.comparison, nil
+}
+
 var _ llm.Parser = catalogResolverStub{}
 var _ llm.CatalogProductResolver = catalogResolverStub{}
+var _ llm.Comparer = catalogResolverStub{}
 
 func TestProductSearchVariantsPreserveMultiwordContext(t *testing.T) {
 	variants := productSearchVariants("Northside Roasters coffee beans")
@@ -118,6 +127,61 @@ func TestSearchUsesCatalogAwareResolutionForUnmatchedTerms(t *testing.T) {
 	}
 	if matched["cast iron pan"] != castIronID || matched["stainless steel pan"] != stainlessID {
 		t.Fatalf("semantic matches = %#v", matched)
+	}
+}
+
+func TestSearchComparesMultipleCandidatesForBestItemPurchase(t *testing.T) {
+	shopID := uuid.New()
+	castIronID, stainlessID := uuid.New(), uuid.New()
+	products := []models.Product{
+		{ID: castIronID, ShopID: shopID, Name: "10-Inch Cast Iron Skillet", Description: "Cast iron cookware", PriceCents: 3200, Currency: "USD", Stock: 10},
+		{ID: stainlessID, ShopID: shopID, Name: "Stainless Steel Everyday Frying Pan", Description: "Stainless steel cookware", PriceCents: 3800, Currency: "USD", Stock: 10},
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/shops":
+			_ = json.NewEncoder(w).Encode([]models.Shop{{ID: shopID, Name: "Demo Kitchen"}})
+		case "/api/v1/products":
+			if r.URL.Query().Get("q") != "" {
+				_ = json.NewEncoder(w).Encode([]models.Product{})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(products)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	criteria := models.SearchCriteria{
+		Intent: "purchase", Quantity: 1, MaxTotalCents: func() *int64 { v := int64(10000); return &v }(),
+		RequestedItems: []models.RequestedSearchItem{{SearchTerm: "cast iron pan", Quantity: 1}, {SearchTerm: "stainless steel pan", Quantity: 1}},
+	}
+	parser := catalogResolverStub{
+		criteria:   criteria,
+		matches:    map[string][]uuid.UUID{"cast iron pan": {castIronID}, "stainless steel pan": {stainlessID}},
+		comparison: &models.ProductComparison{RecommendedProductID: &stainlessID},
+	}
+	service := &AgentService{parser: parser, catalog: ecommerceclient.New(server.URL, "")}
+	response, err := service.Search(context.Background(), models.SearchRequest{Request: "Compare the pans and buy the best one for under $100"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.Comparison == nil || response.Comparison.RecommendedProductID == nil || *response.Comparison.RecommendedProductID != stainlessID {
+		t.Fatalf("comparison recommendation = %#v, want %s", response.Comparison, stainlessID)
+	}
+	if len(response.Results) != 2 {
+		t.Fatalf("candidate count = %d, want both pans", len(response.Results))
+	}
+}
+
+func TestRequestsSingleBestCandidate(t *testing.T) {
+	if !requestsSingleBestCandidate("Compare the pans and buy the best one for under $100") {
+		t.Fatal("best candidate purchase was not recognized")
+	}
+	if requestsSingleBestCandidate("Buy a cast-iron pan and a stainless pan") {
+		t.Fatal("explicit multi-product purchase was mistaken for a single best candidate")
 	}
 }
 

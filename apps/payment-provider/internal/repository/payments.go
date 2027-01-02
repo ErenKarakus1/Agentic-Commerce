@@ -41,6 +41,12 @@ func (r *PaymentRepository) AgentTokenUsable(ctx context.Context, id uuid.UUID) 
 	return usable, err
 }
 
+func (r *PaymentRepository) AgentTokenNotRevoked(ctx context.Context, id uuid.UUID) (bool, error) {
+	var notRevoked bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_tokens WHERE id = $1 AND revoked_at IS NULL)`, id).Scan(&notRevoked)
+	return notRevoked, err
+}
+
 func (r *PaymentRepository) MarkAgentTokenRevoked(ctx context.Context, id uuid.UUID) error {
 	_, err := r.pool.Exec(ctx, `UPDATE agent_tokens SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1`, id)
 	return err

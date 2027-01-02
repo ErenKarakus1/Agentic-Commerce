@@ -71,6 +71,44 @@ func TestRequestedPurchaseItemsSupportsThreeDistinctProducts(t *testing.T) {
 	}
 }
 
+func TestRecommendedComparisonPurchaseBuysOnlyRecommendedProduct(t *testing.T) {
+	firstID, recommendedID, thirdID := uuid.New(), uuid.New(), uuid.New()
+	criteria := models.SearchCriteria{
+		Intent: "purchase", Quantity: 1,
+		RequestedItems: []models.RequestedSearchItem{
+			{SearchTerm: "cast iron pan", Quantity: 1},
+			{SearchTerm: "stainless steel pan", Quantity: 1},
+			{SearchTerm: "carbon steel pan", Quantity: 1},
+		},
+	}
+	results := []models.MatchedProduct{
+		{Product: models.Product{ID: firstID}, MatchedTerm: "cast iron pan"},
+		{Product: models.Product{ID: recommendedID}, MatchedTerm: "stainless steel pan"},
+		{Product: models.Product{ID: thirdID}, MatchedTerm: "carbon steel pan"},
+	}
+	comparison := &models.ProductComparison{RecommendedProductID: &recommendedID}
+
+	items, ok := requestedPurchaseItems(criteria, results, comparison)
+	if !ok || len(items) != 1 || items[0].ProductID != recommendedID || items[0].Quantity != 1 {
+		t.Fatalf("recommended purchase items = %#v, ok=%t; want only recommended product %s", items, ok, recommendedID)
+	}
+}
+
+func TestRecommendedComparisonPurchaseStopsWithoutRecommendation(t *testing.T) {
+	criteria := models.SearchCriteria{
+		Intent: "purchase", Quantity: 1,
+		RequestedItems: []models.RequestedSearchItem{{SearchTerm: "cast iron pan", Quantity: 1}, {SearchTerm: "stainless steel pan", Quantity: 1}},
+	}
+	results := []models.MatchedProduct{
+		{Product: models.Product{ID: uuid.New()}, MatchedTerm: "cast iron pan"},
+		{Product: models.Product{ID: uuid.New()}, MatchedTerm: "stainless steel pan"},
+	}
+	items, ok := requestedPurchaseItems(criteria, results, &models.ProductComparison{})
+	if ok || len(items) != 0 {
+		t.Fatalf("purchase without a recommendation returned %#v, ok=%t; want no purchase", items, ok)
+	}
+}
+
 func TestRequestedPurchaseItemsDoesNotReturnPartialOrder(t *testing.T) {
 	criteria := models.SearchCriteria{
 		Intent:         "purchase",

@@ -391,6 +391,25 @@ func requestedPurchaseItems(criteria models.SearchCriteria, results []models.Mat
 	if len(requested) == 0 && len(criteria.SearchTerms) > 0 {
 		requested = []models.RequestedSearchItem{{SearchTerm: criteria.SearchTerms[0], Quantity: criteria.Quantity}}
 	}
+	if comparison != nil {
+		if comparison.RecommendedProductID == nil {
+			return nil, false
+		}
+		for _, result := range results {
+			if result.Product.ID != *comparison.RecommendedProductID {
+				continue
+			}
+			quantity := criteria.Quantity
+			if len(requested) == 1 {
+				quantity = requested[0].Quantity
+			}
+			if quantity < 1 {
+				quantity = 1
+			}
+			return []models.CreatePurchaseItemRequest{{ProductID: result.Product.ID, Quantity: quantity}}, true
+		}
+		return nil, false
+	}
 	items := make([]models.CreatePurchaseItemRequest, 0, len(requested))
 	itemIndex := make(map[uuid.UUID]int, len(requested))
 	for _, item := range requested {

@@ -396,7 +396,8 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 			}
 		}
 	}
-	if (criteria.Intent == "compare" || ((criteria.Intent == "purchase" || criteria.Intent == "schedule") && len(criteria.RequestedItems) <= 1)) && len(results) >= 2 {
+	comparePurchaseCandidates := (criteria.Intent == "purchase" || criteria.Intent == "schedule") && len(criteria.RequestedItems) > 1 && requestsSingleBestCandidate(req.Request)
+	if (criteria.Intent == "compare" || ((criteria.Intent == "purchase" || criteria.Intent == "schedule") && len(criteria.RequestedItems) <= 1) || comparePurchaseCandidates) && len(results) >= 2 {
 		if comparer, ok := s.parser.(llm.Comparer); ok {
 			comparisonCandidates := uniqueMatchedProducts(results)
 			if len(comparisonCandidates) < 2 {
@@ -410,6 +411,11 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 		}
 	}
 	return searchResponse, nil
+}
+
+func requestsSingleBestCandidate(request string) bool {
+	text := strings.ToLower(request)
+	return strings.Contains(text, "best") && (strings.Contains(text, "compare") || strings.Contains(text, "recommend"))
 }
 
 func productMatchesCriteria(product models.Product, criteria models.SearchCriteria, term string) bool {

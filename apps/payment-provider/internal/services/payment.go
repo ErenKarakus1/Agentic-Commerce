@@ -178,7 +178,7 @@ func (s *PaymentService) RunScheduledPayments(ctx context.Context) {
 					return
 				}
 				if payment.AgentTokenID != uuid.Nil {
-					usable, err := s.payments.AgentTokenUsable(ctx, payment.AgentTokenID)
+					usable, err := s.payments.AgentTokenNotRevoked(ctx, payment.AgentTokenID)
 					if err != nil {
 						log.Printf("check token for scheduled payment %d: %v", payment.ID, err)
 						if resetErr := s.payments.ReschedulePayment(ctx, payment.ID); resetErr != nil {
@@ -186,28 +186,13 @@ func (s *PaymentService) RunScheduledPayments(ctx context.Context) {
 						}
 						continue
 					}
-					if usable {
-						tokenHash, err := s.payments.AgentTokenHash(ctx, payment.AgentTokenID)
-						if err == nil {
-							var exists bool
-							exists, err = s.tokens.AgentTokenExists(ctx, tokenHash)
-							usable = exists
-						}
-						if err != nil {
-							log.Printf("check token for scheduled payment %s: %v", payment.ID, err)
-							if resetErr := s.payments.ReschedulePayment(ctx, payment.ID); resetErr != nil {
-								log.Printf("reset scheduled payment %s: %v", payment.ID, resetErr)
-							}
-							continue
-						}
-					}
 					if !usable {
 						if err := s.payments.BeginCancelClaimedScheduledPayment(ctx, payment.ID); err != nil {
 							log.Printf("begin cancellation for scheduled payment %d: %v", payment.ID, err)
 							continue
 						}
 						if _, err := s.CancelScheduledPayment(ctx, payment.AgentID, payment.ID); err != nil {
-							log.Printf("cancel scheduled payment %d after token revocation or expiry: %v", payment.ID, err)
+							log.Printf("cancel scheduled payment %d after token revocation: %v", payment.ID, err)
 						}
 						continue
 					}

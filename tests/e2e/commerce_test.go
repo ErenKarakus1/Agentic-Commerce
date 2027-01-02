@@ -198,13 +198,17 @@ func TestCommerceJourney(t *testing.T) {
 	}
 	assertStock(t, ecommerce, product.ID, 30)
 
-	issueToken := func(currency string, totalLimit, paymentLimit int64) (string, string) {
+	issueToken := func(currency string, totalLimit, paymentLimit int64, ttlSeconds ...int64) (string, string) {
 		t.Helper()
+		ttl := int64(3600)
+		if len(ttlSeconds) > 0 {
+			ttl = ttlSeconds[0]
+		}
 		var issued struct {
 			ID    string `json:"id"`
 			Token string `json:"token"`
 		}
-		provider.call(t, http.MethodPost, "/api/v1/agent-tokens", map[string]any{"agent_id": agentID, "currency": currency, "max_total_cents": totalLimit, "max_payment_cents": paymentLimit, "ttl_seconds": 3600}, map[string]string{"X-Payment-Admin-Key": providerAdmin}, &issued, http.StatusCreated)
+		provider.call(t, http.MethodPost, "/api/v1/agent-tokens", map[string]any{"agent_id": agentID, "currency": currency, "max_total_cents": totalLimit, "max_payment_cents": paymentLimit, "ttl_seconds": ttl}, map[string]string{"X-Payment-Admin-Key": providerAdmin}, &issued, http.StatusCreated)
 		if !isUUID(issued.ID) {
 			t.Fatalf("token id is not UUID: %q", issued.ID)
 		}
@@ -444,6 +448,39 @@ func TestCommerceJourney(t *testing.T) {
 	}
 	assertStock(t, ecommerce, product.ID, 25)
 
+	_, shortLivedToken := issueToken("USD", 20000, 10000, 60)
+	var expirySchedule struct {
+		Payment struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"payment"`
+	}
+	agent.call(t, http.MethodPost, "/api/v1/scheduled-purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 1}}, "currency": "USD", "scheduled_at": time.Now().Add(65 * time.Second).UTC()}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": shortLivedToken}, &expirySchedule, http.StatusCreated)
+	if expirySchedule.Payment.ID == "" || expirySchedule.Payment.Status != "scheduled" {
+		t.Fatalf("short-lived-token schedule was not created: %#v", expirySchedule)
+	}
+	deadline := time.Now().Add(100 * time.Second)
+	for time.Now().Before(deadline) {
+		var status struct {
+			Status string `json:"status"`
+		}
+		agent.call(t, http.MethodGet, "/api/v1/scheduled-purchases/"+expirySchedule.Payment.ID, nil, map[string]string{"X-Agent-API-Key": agentAPIKey}, &status, http.StatusOK)
+		if status.Status == "succeeded" {
+			break
+		}
+		if status.Status == "cancelled" || status.Status == "failed" {
+			t.Fatalf("authorized schedule ended as %q after its token expired", status.Status)
+		}
+		time.Sleep(time.Second)
+	}
+	var expiryScheduleFinal struct {
+		Status string `json:"status"`
+	}
+	agent.call(t, http.MethodGet, "/api/v1/scheduled-purchases/"+expirySchedule.Payment.ID, nil, map[string]string{"X-Agent-API-Key": agentAPIKey}, &expiryScheduleFinal, http.StatusOK)
+	if expiryScheduleFinal.Status != "succeeded" {
+		t.Fatalf("authorized schedule ended as %q after its token expired", expiryScheduleFinal.Status)
+	}
+
 	tokenID, revokeToken := issueToken("USD", 20000, 10000)
 	var revokedSchedule struct {
 		Order struct {
@@ -455,7 +492,7 @@ func TestCommerceJourney(t *testing.T) {
 		} `json:"payment"`
 	}
 	agent.call(t, http.MethodPost, "/api/v1/scheduled-purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 4}}, "currency": "USD", "scheduled_at": time.Now().Add(48 * time.Hour).UTC()}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": revokeToken}, &revokedSchedule, http.StatusCreated, http.StatusOK)
-	assertStock(t, ecommerce, product.ID, 21)
+	assertStock(t, ecommerce, product.ID, 20)
 	provider.call(t, http.MethodDelete, "/api/v1/agent-tokens/"+tokenID, nil, map[string]string{"X-Payment-Admin-Key": providerAdmin}, nil, http.StatusNoContent)
 	provider.call(t, http.MethodDelete, "/api/v1/agent-tokens/"+tokenID, nil, map[string]string{"X-Payment-Admin-Key": providerAdmin}, nil, http.StatusNoContent)
 	var scheduleStatus struct {
@@ -465,17 +502,17 @@ func TestCommerceJourney(t *testing.T) {
 	if scheduleStatus.Status != "cancelled" {
 		t.Fatalf("revoked token left schedule status %q, want cancelled", scheduleStatus.Status)
 	}
-	assertStock(t, ecommerce, product.ID, 25)
+	assertStock(t, ecommerce, product.ID, 24)
 	agent.call(t, http.MethodPost, "/api/v1/purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 1}}, "currency": "USD"}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": revokeToken}, &rejected, http.StatusUnauthorized)
 	if rejected.Code != "agent_token_invalid" {
 		t.Fatalf("revoked-token response = %#v", rejected)
 	}
-	assertStock(t, ecommerce, product.ID, 25)
+	assertStock(t, ecommerce, product.ID, 24)
 	agent.call(t, http.MethodPost, "/api/v1/scheduled-purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 1}}, "currency": "USD", "scheduled_at": time.Now().Add(24 * time.Hour).UTC()}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": revokeToken}, &scheduleRejected, http.StatusUnauthorized)
 	if scheduleRejected.Code != "agent_token_invalid" {
 		t.Fatalf("revoked-token schedule response = %#v", scheduleRejected)
 	}
-	assertStock(t, ecommerce, product.ID, 25)
+	assertStock(t, ecommerce, product.ID, 24)
 	var tokens []struct {
 		ID         string `json:"id"`
 		Status     string `json:"status"`
