@@ -103,44 +103,44 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
-    actor Shopper
-    participant UI as Agent UI
-    participant Agent as Agent API
-    participant LLM as OpenAI Responses API
-    participant Ecommerce as Ecommerce API
-    participant Provider as Payment Provider API
+    participant Shopper
+    participant UI
+    participant Agent
+    participant OpenAI
+    participant Ecommerce
+    participant Provider
     participant Redis
-    participant History as Agent PostgreSQL
+    participant HistoryDB
 
-    Shopper->>UI: Submit purchase request
-    UI->>Agent: Request + Agent API key + payment token
-    Agent->>LLM: Parse products, quantities, and limits
-    LLM-->>Agent: Structured purchase criteria
+    Shopper->>UI: Enter a purchase request
+    UI->>Agent: Send request and credentials
+    Agent->>OpenAI: Parse products, quantities, and limits
+    OpenAI-->>Agent: Return purchase criteria
     Agent->>Ecommerce: Search catalog
     Ecommerce-->>Agent: Matching products and stock
     Agent->>Ecommerce: Create pending order
-    Ecommerce-->>Agent: Order and total; stock reserved
-    Agent->>Provider: Pay for order with short-lived token
-    Provider->>Ecommerce: Verify order, amount, and status
-    Ecommerce-->>Provider: Order is awaiting payment
-    Provider->>Redis: Check token and reserve spend atomically
+    Ecommerce-->>Agent: Return order and reserve stock
+    Agent->>Provider: Pay with short-lived token
+    Provider->>Ecommerce: Verify order and amount
+    Ecommerce-->>Provider: Confirm order is awaiting payment
+    Provider->>Redis: Check token limits and reserve spend
 
-    alt Token is valid and within limits
-        Redis-->>Provider: Authorization allowed
+    alt Token is valid and within its limits
+        Redis-->>Provider: Authorize payment
         Provider->>Ecommerce: Confirm payment
-        Ecommerce-->>Provider: Order marked paid
+        Ecommerce-->>Provider: Mark order paid
         Provider-->>Agent: Payment succeeded
-        Agent->>History: Record completed purchase
-        History-->>Agent: Purchase history saved
-        Agent-->>UI: Return order and payment receipt
+        Agent->>HistoryDB: Save completed purchase
+        HistoryDB-->>Agent: Confirm history saved
+        Agent-->>UI: Return receipt
         UI-->>Shopper: Show completed purchase
-    else Token is invalid or a limit is exceeded
-        Redis-->>Provider: Authorization rejected
+    else Token is invalid or over limit
+        Redis-->>Provider: Reject payment
         Provider-->>Agent: Return payment error
-        Agent->>Ecommerce: Mark order payment failed
+        Agent->>Ecommerce: Fail order payment
         Ecommerce-->>Agent: Release reserved stock
-        Agent-->>UI: Return actionable error
-        UI-->>Shopper: Show why payment failed
+        Agent-->>UI: Return payment error
+        UI-->>Shopper: Show failure reason
     end
 ```
 
