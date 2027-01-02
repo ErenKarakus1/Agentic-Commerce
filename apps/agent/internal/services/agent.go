@@ -657,9 +657,6 @@ func productSearchVariants(term string) []string {
 		normalized := append([]string(nil), words...)
 		normalized[len(normalized)-1] = singular
 		variants = append(variants, strings.Join(normalized, " "))
-		if len(words) > 1 {
-			variants = append(variants, singular)
-		}
 	}
 	return variants
 }

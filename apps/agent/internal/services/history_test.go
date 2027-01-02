@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,6 +51,18 @@ func (s catalogResolverStub) ResolveProductMatches(_ context.Context, phrase str
 
 var _ llm.Parser = catalogResolverStub{}
 var _ llm.CatalogProductResolver = catalogResolverStub{}
+
+func TestProductSearchVariantsPreserveMultiwordContext(t *testing.T) {
+	variants := productSearchVariants("Northside Roasters coffee beans")
+	if len(variants) != 2 || variants[1] != "Northside Roasters coffee bean" {
+		t.Fatalf("variants = %#v, want only the full phrase and its plural-normalized form", variants)
+	}
+	for _, variant := range variants {
+		if strings.EqualFold(variant, "bean") {
+			t.Fatalf("multiword context was discarded: %#v", variants)
+		}
+	}
+}
 
 func TestSearchUsesCatalogAwareResolutionForUnmatchedTerms(t *testing.T) {
 	shopID := uuid.New()
