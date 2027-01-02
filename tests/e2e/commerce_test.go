@@ -163,6 +163,10 @@ func TestCommerceJourney(t *testing.T) {
 	if !isUUID(agentID) {
 		t.Fatalf("E2E_AGENT_ID must be a UUID: %q", agentID)
 	}
+	mainAgentID := configuredValue("AGENT_ID", "AGENT_ID", "11111111-1111-4111-8111-111111111111")
+	if strings.EqualFold(agentID, mainAgentID) {
+		t.Fatal("E2E_AGENT_ID must differ from AGENT_ID so test history remains isolated")
+	}
 
 	for _, service := range []api{ecommerce, provider, agent} {
 		var health map[string]any
