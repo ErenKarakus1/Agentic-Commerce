@@ -42,7 +42,7 @@ func NewPaymentService(tokens *redisstore.TokenStore, payments *repository.Payme
 	}
 }
 
-func (s *PaymentService) CreatePayment(ctx context.Context, rawToken string, req models.CreatePaymentRequest) (models.Payment, error) {
+func (s *PaymentService) CreatePayment(ctx context.Context, rawToken string, req models.CreatePaymentRequest, idempotencyKey uuid.UUID) (models.Payment, error) {
 	if err := validations.ValidateCreatePaymentRequest(req); err != nil {
 		return models.Payment{}, err
 	}
@@ -53,12 +53,37 @@ func (s *PaymentService) CreatePayment(ctx context.Context, rawToken string, req
 		return models.Payment{}, redisstore.ErrInvalidAgentToken
 	}
 	req.Currency = strings.ToUpper(strings.TrimSpace(req.Currency))
+	if idempotencyKey == uuid.Nil {
+		return models.Payment{}, ErrIdempotencyKeyRequired
+	}
+	tokenHash := sha256.Sum256([]byte(rawToken))
+	tokenHashString := hex.EncodeToString(tokenHash[:])
+	fingerprintBytes, _ := json.Marshal(struct {
+		OrderID             uuid.UUID
+		Amount              int64
+		Currency, TokenHash string
+	}{req.OrderID, req.AmountCents, req.Currency, tokenHashString})
+	fingerprintSum := sha256.Sum256(fingerprintBytes)
+	fingerprint := hex.EncodeToString(fingerprintSum[:])
+	if existing, existingHash, lookupErr := s.payments.GetPaymentByIdempotencyKey(ctx, idempotencyKey); lookupErr == nil {
+		if existingHash != fingerprint {
+			return models.Payment{}, repository.ErrIdempotencyConflict
+		}
+		if existing.Status == "succeeded" {
+			return existing, nil
+		}
+		if err := s.confirmEcommerceOrder(ctx, existing); err != nil {
+			return existing, fmt.Errorf("%w: %v", ErrPaymentCallbackFailed, err)
+		}
+		return s.payments.MarkPaymentSucceeded(ctx, existing.ID)
+	} else if !errors.Is(lookupErr, repository.ErrPaymentNotFound) {
+		return models.Payment{}, lookupErr
+	}
 	if err := s.verifyEcommerceOrder(ctx, req); err != nil {
 		return models.Payment{}, err
 	}
 
-	tokenHash := sha256.Sum256([]byte(rawToken))
-	tokenRecord, err := s.tokens.ReservePayment(ctx, hex.EncodeToString(tokenHash[:]), req.AmountCents, req.Currency)
+	tokenRecord, err := s.tokens.ReservePayment(ctx, tokenHashString, req.AmountCents, req.Currency, idempotencyKey.String(), fingerprint)
 	if err != nil {
 		return models.Payment{}, err
 	}
@@ -70,15 +95,20 @@ func (s *PaymentService) CreatePayment(ctx context.Context, rawToken string, req
 	if err != nil {
 		return models.Payment{}, err
 	}
-	payment, err := s.payments.CreateProcessingPayment(ctx, req, tokenRecord.AgentID, reference)
+	payment, err := s.payments.CreateProcessingPayment(ctx, req, tokenRecord.AgentID, reference, idempotencyKey, fingerprint)
 	if err != nil {
 		return models.Payment{}, err
+	}
+	if payment.Status == "succeeded" {
+		return payment, nil
 	}
 	if err := s.confirmEcommerceOrder(ctx, payment); err != nil {
 		return payment, fmt.Errorf("%w: %v", ErrPaymentCallbackFailed, err)
 	}
 	return s.payments.MarkPaymentSucceeded(ctx, payment.ID)
 }
+
+var ErrIdempotencyKeyRequired = errors.New("idempotency key is required")
 
 func (s *PaymentService) GetPayment(ctx context.Context, paymentID uuid.UUID) (models.Payment, error) {
 	return s.payments.GetPayment(ctx, paymentID)
@@ -106,16 +136,23 @@ func (s *PaymentService) CreateScheduledPayment(ctx context.Context, rawToken st
 	}
 
 	tokenHash := sha256.Sum256([]byte(rawToken))
-	tokenRecord, err := s.tokens.ReservePayment(ctx, hex.EncodeToString(tokenHash[:]), req.AmountCents, req.Currency)
+	tokenHashString := hex.EncodeToString(tokenHash[:])
+	reference, err := newPaymentReference()
+	if err != nil {
+		return models.Payment{}, err
+	}
+	fingerprintBytes, _ := json.Marshal(struct {
+		OrderID  uuid.UUID
+		Amount   int64
+		Currency string
+	}{req.OrderID, req.AmountCents, req.Currency})
+	fingerprintSum := sha256.Sum256(fingerprintBytes)
+	tokenRecord, err := s.tokens.ReservePayment(ctx, tokenHashString, req.AmountCents, req.Currency, reference.String(), hex.EncodeToString(fingerprintSum[:]))
 	if err != nil {
 		return models.Payment{}, err
 	}
 	if err := s.payments.UpdateAgentTokenSpend(ctx, tokenRecord.ID, tokenRecord.SpentCents); err != nil {
 		return models.Payment{}, fmt.Errorf("record token spend: %w", err)
-	}
-	reference, err := newPaymentReference()
-	if err != nil {
-		return models.Payment{}, err
 	}
 	return s.payments.CreateScheduledPayment(ctx, req, tokenRecord.AgentID, tokenRecord.ID, reference)
 }

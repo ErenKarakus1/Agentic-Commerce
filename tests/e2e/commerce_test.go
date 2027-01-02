@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -69,6 +70,9 @@ func (a api) raw(method, path string, body any, headers map[string]string) (int,
 	for key, value := range headers {
 		req.Header.Set(key, value)
 	}
+	if method == http.MethodPost && path == "/api/v1/purchases" && req.Header.Get("Idempotency-Key") == "" {
+		req.Header.Set("Idempotency-Key", newIdempotencyKey())
+	}
 	response, err := a.client.Do(req)
 	if err != nil {
 		return 0, nil, err
@@ -79,6 +83,16 @@ func (a api) raw(method, path string, body any, headers map[string]string) (int,
 		return response.StatusCode, nil, err
 	}
 	return response.StatusCode, payload, nil
+}
+
+func newIdempotencyKey() string {
+	var value [16]byte
+	if _, err := rand.Read(value[:]); err != nil {
+		panic(err)
+	}
+	value[6] = (value[6] & 0x0f) | 0x40
+	value[8] = (value[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", value[0:4], value[4:6], value[6:8], value[8:10], value[10:16])
 }
 
 func env(name, fallback string) string {
@@ -259,7 +273,24 @@ func TestCommerceJourney(t *testing.T) {
 			Status string `json:"status"`
 		} `json:"payment"`
 	}
-	agent.call(t, http.MethodPost, "/api/v1/purchases", map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 2}}, "currency": "USD"}, map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": purchaseToken}, &purchased, http.StatusOK, http.StatusCreated)
+	purchaseBody := map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 2}}, "currency": "USD"}
+	purchaseKey := newIdempotencyKey()
+	purchaseHeaders := map[string]string{"X-Agent-API-Key": agentAPIKey, "X-Payment-Agent-Token": purchaseToken, "Idempotency-Key": purchaseKey}
+	agent.call(t, http.MethodPost, "/api/v1/purchases", purchaseBody, purchaseHeaders, &purchased, http.StatusOK, http.StatusCreated)
+	var repeatedPurchase struct {
+		Order struct {
+			ID string `json:"id"`
+		} `json:"order"`
+		Payment struct {
+			ID string `json:"id"`
+		} `json:"payment"`
+	}
+	agent.call(t, http.MethodPost, "/api/v1/purchases", purchaseBody, purchaseHeaders, &repeatedPurchase, http.StatusCreated)
+	if repeatedPurchase.Order.ID != purchased.Order.ID || repeatedPurchase.Payment.ID != purchased.Payment.ID {
+		t.Fatalf("idempotent retry returned a different order/payment: first=%#v retry=%#v", purchased, repeatedPurchase)
+	}
+	conflictBody := map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 1}}, "currency": "USD"}
+	agent.call(t, http.MethodPost, "/api/v1/purchases", conflictBody, purchaseHeaders, nil, http.StatusConflict)
 	if purchased.Order.ID == "" || purchased.Payment.ID == "" || purchased.Payment.Status != "succeeded" {
 		t.Fatalf("purchase was not confirmed: %#v", purchased)
 	}

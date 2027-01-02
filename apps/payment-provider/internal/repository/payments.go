@@ -77,15 +77,36 @@ FROM agent_tokens ORDER BY issued_at DESC, id`)
 	return tokens, rows.Err()
 }
 
-func (r *PaymentRepository) CreateProcessingPayment(ctx context.Context, req models.CreatePaymentRequest, agentID, reference uuid.UUID) (models.Payment, error) {
+func (r *PaymentRepository) CreateProcessingPayment(ctx context.Context, req models.CreatePaymentRequest, agentID, reference, idempotencyKey uuid.UUID, requestHash string) (models.Payment, error) {
 	var payment models.Payment
 	err := r.pool.QueryRow(ctx, `
-INSERT INTO payments(order_id, agent_id, payment_reference, amount_cents, currency, status)
-VALUES ($1, $2, $3, $4, upper($5), 'processing')
-RETURNING id, order_id, agent_id, payment_reference, amount_cents, trim(currency), status, created_at`,
-		req.OrderID, agentID, reference, req.AmountCents, strings.TrimSpace(req.Currency)).
+	INSERT INTO payments(order_id, agent_id, payment_reference, amount_cents, currency, status, idempotency_key, idempotency_request_hash)
+	VALUES ($1, $2, $3, $4, upper($5), 'processing', $6, $7)
+	ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+	RETURNING id, order_id, agent_id, payment_reference, amount_cents, trim(currency), status, created_at`,
+		req.OrderID, agentID, reference, req.AmountCents, strings.TrimSpace(req.Currency), idempotencyKey, requestHash).
 		Scan(&payment.ID, &payment.OrderID, &payment.AgentID, &payment.PaymentReference, &payment.AmountCents, &payment.Currency, &payment.Status, &payment.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = r.pool.QueryRow(ctx, `SELECT id, order_id, agent_id, payment_reference, amount_cents, trim(currency), status, created_at, idempotency_request_hash FROM payments WHERE idempotency_key = $1`, idempotencyKey).
+			Scan(&payment.ID, &payment.OrderID, &payment.AgentID, &payment.PaymentReference, &payment.AmountCents, &payment.Currency, &payment.Status, &payment.CreatedAt, &payment.IdempotencyRequestHash)
+		if err == nil && payment.IdempotencyRequestHash != requestHash {
+			return models.Payment{}, ErrIdempotencyConflict
+		}
+	}
 	return payment, err
+}
+
+var ErrIdempotencyConflict = errors.New("idempotency key was reused with different payment details")
+
+func (r *PaymentRepository) GetPaymentByIdempotencyKey(ctx context.Context, key uuid.UUID) (models.Payment, string, error) {
+	var payment models.Payment
+	var requestHash string
+	err := r.pool.QueryRow(ctx, `SELECT id, order_id, agent_id, payment_reference, amount_cents, trim(currency), status, created_at, idempotency_request_hash FROM payments WHERE idempotency_key = $1`, key).
+		Scan(&payment.ID, &payment.OrderID, &payment.AgentID, &payment.PaymentReference, &payment.AmountCents, &payment.Currency, &payment.Status, &payment.CreatedAt, &requestHash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return models.Payment{}, "", ErrPaymentNotFound
+	}
+	return payment, requestHash, err
 }
 
 func (r *PaymentRepository) CreateScheduledPayment(ctx context.Context, req models.CreateScheduledPaymentRequest, agentID, agentTokenID, reference uuid.UUID) (models.Payment, error) {
@@ -237,6 +258,9 @@ UPDATE payments SET status = 'succeeded', updated_at = now()
 WHERE id = $1 AND status IN ('processing', 'scheduled')
 RETURNING id, order_id, agent_id, payment_reference, amount_cents, trim(currency), status, created_at`, paymentID).
 		Scan(&payment.ID, &payment.OrderID, &payment.AgentID, &payment.PaymentReference, &payment.AmountCents, &payment.Currency, &payment.Status, &payment.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r.GetPayment(ctx, paymentID)
+	}
 	return payment, err
 }
 

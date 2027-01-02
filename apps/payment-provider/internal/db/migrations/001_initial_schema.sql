@@ -16,6 +16,8 @@ CREATE INDEX IF NOT EXISTS agent_tokens_agent_issued_idx
 
 CREATE TABLE IF NOT EXISTS payments (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    idempotency_key UUID,
+    idempotency_request_hash TEXT,
     order_id UUID NOT NULL,
     agent_id UUID NOT NULL,
     agent_token_id UUID REFERENCES agent_tokens(id),
@@ -28,6 +30,10 @@ CREATE TABLE IF NOT EXISTS payments (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS idempotency_key UUID;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS idempotency_request_hash TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS payments_idempotency_key_idx ON payments(idempotency_key) WHERE idempotency_key IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS payments_order_id_idx ON payments(order_id);
 CREATE INDEX IF NOT EXISTS payments_due_schedule_idx

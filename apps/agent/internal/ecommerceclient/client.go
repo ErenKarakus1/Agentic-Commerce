@@ -38,6 +38,9 @@ func readError(response *http.Response) error {
 		payload.Error = fmt.Sprintf("Ecommerce returned HTTP %d", response.StatusCode)
 	}
 	code := "order_creation_failed"
+	if response.StatusCode == http.StatusConflict && strings.Contains(payload.Error, "Idempotency-Key") {
+		code = "idempotency_key_reused"
+	}
 	switch payload.Error {
 	case "one or more products do not have enough stock":
 		code = "product_out_of_stock"
@@ -100,9 +103,9 @@ func (c *Client) GetOrder(ctx context.Context, orderID uuid.UUID) (models.Order,
 	return order, nil
 }
 
-func (c *Client) CreateOrder(ctx context.Context, req models.CreatePurchaseRequest) (models.Order, error) {
+func (c *Client) CreateOrder(ctx context.Context, req models.CreatePurchaseRequest, idempotencyKey uuid.UUID) (models.Order, error) {
 	var order models.Order
-	if err := c.postJSON(ctx, "/api/v1/orders", req, &order); err != nil {
+	if err := c.postJSONWithHeaders(ctx, "/api/v1/orders", req, &order, map[string]string{"Idempotency-Key": idempotencyKey.String()}); err != nil {
 		return models.Order{}, err
 	}
 	return order, nil
@@ -152,6 +155,10 @@ func (c *Client) getJSONWithHeaders(ctx context.Context, path string, target any
 }
 
 func (c *Client) postJSON(ctx context.Context, path string, body, target any) error {
+	return c.postJSONWithHeaders(ctx, path, body, target, nil)
+}
+
+func (c *Client) postJSONWithHeaders(ctx context.Context, path string, body, target any, headers map[string]string) error {
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		return fmt.Errorf("encode ecommerce request: %w", err)
@@ -162,6 +169,9 @@ func (c *Client) postJSON(ctx context.Context, path string, body, target any) er
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-Ecommerce-Agent-Service-Key", c.serviceKey)
+	for key, value := range headers {
+		request.Header.Set(key, value)
+	}
 	response, err := c.http.Do(request)
 	if err != nil {
 		return fmt.Errorf("call ecommerce API: %w", err)

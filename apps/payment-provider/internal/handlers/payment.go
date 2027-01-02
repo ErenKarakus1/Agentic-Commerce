@@ -153,7 +153,12 @@ func createPaymentHandler(service *services.PaymentService) gin.HandlerFunc {
 			return
 		}
 
-		payment, err := service.CreatePayment(ctx.Request.Context(), token, req)
+		idempotencyKey, parseErr := uuid.Parse(strings.TrimSpace(ctx.GetHeader("Idempotency-Key")))
+		if parseErr != nil || idempotencyKey == uuid.Nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"code": "idempotency_key_required", "error": "a UUID Idempotency-Key is required"})
+			return
+		}
+		payment, err := service.CreatePayment(ctx.Request.Context(), token, req, idempotencyKey)
 		if err != nil {
 			writePaymentError(ctx, err)
 			return
@@ -182,6 +187,10 @@ func writePaymentError(ctx *gin.Context, err error) {
 		ctx.JSON(http.StatusBadGateway, gin.H{"error": "could not verify ecommerce order"})
 	case errors.Is(err, services.ErrPaymentCallbackFailed):
 		ctx.JSON(http.StatusBadGateway, gin.H{"error": "ecommerce order confirmation failed"})
+	case errors.Is(err, services.ErrIdempotencyKeyRequired):
+		ctx.JSON(http.StatusBadRequest, gin.H{"code": "idempotency_key_required", "error": "a UUID Idempotency-Key is required"})
+	case errors.Is(err, repository.ErrIdempotencyConflict), errors.Is(err, redisstore.ErrIdempotencyConflict):
+		ctx.JSON(http.StatusConflict, gin.H{"code": "idempotency_key_reused", "error": "Idempotency-Key was already used for a different payment"})
 	default:
 		internalError(ctx, err)
 	}

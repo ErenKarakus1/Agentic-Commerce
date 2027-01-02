@@ -24,6 +24,8 @@ CREATE INDEX IF NOT EXISTS products_active_shop_name_idx
 
 CREATE TABLE IF NOT EXISTS orders (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    idempotency_key UUID,
+    idempotency_request_hash TEXT,
     status TEXT NOT NULL DEFAULT 'pending_payment'
         CHECK (status IN ('pending_payment', 'paid', 'payment_failed', 'cancelled', 'expired')),
     currency CHAR(3) NOT NULL,
@@ -33,6 +35,10 @@ CREATE TABLE IF NOT EXISTS orders (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     paid_at TIMESTAMPTZ
 );
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS idempotency_key UUID;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS idempotency_request_hash TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS orders_idempotency_key_idx ON orders(idempotency_key) WHERE idempotency_key IS NOT NULL;
 
 CREATE UNIQUE INDEX IF NOT EXISTS orders_payment_reference_idx
     ON orders(payment_reference)

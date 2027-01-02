@@ -2,6 +2,9 @@ package repository
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"math"
 	"sort"
@@ -147,12 +150,39 @@ func (r *CatalogRepository) ArchiveProduct(ctx context.Context, productID uuid.U
 	return nil
 }
 
-func (r *CatalogRepository) CreateOrder(ctx context.Context, req models.CreateOrderRequest) (models.Order, error) {
+func (r *CatalogRepository) CreateOrder(ctx context.Context, req models.CreateOrderRequest, idempotencyKey uuid.UUID) (models.Order, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return models.Order{}, err
 	}
 	defer tx.Rollback(ctx)
+	var persistedIdempotencyKey any
+	var persistedRequestHash any
+	if idempotencyKey != uuid.Nil {
+		encoded, err := json.Marshal(req)
+		if err != nil {
+			return models.Order{}, err
+		}
+		digest := sha256.Sum256(encoded)
+		requestHash := hex.EncodeToString(digest[:])
+		persistedIdempotencyKey = idempotencyKey
+		persistedRequestHash = requestHash
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, idempotencyKey.String()); err != nil {
+			return models.Order{}, err
+		}
+		var existingHash string
+		var existingID uuid.UUID
+		err = tx.QueryRow(ctx, `SELECT id, idempotency_request_hash FROM orders WHERE idempotency_key = $1`, idempotencyKey).Scan(&existingID, &existingHash)
+		if err == nil {
+			if existingHash != requestHash {
+				return models.Order{}, ErrIdempotencyConflict
+			}
+			return loadOrder(ctx, tx, existingID)
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return models.Order{}, err
+		}
+	}
 
 	productIDs := make([]uuid.UUID, 0, len(req.Items))
 	for _, item := range req.Items {
@@ -230,9 +260,9 @@ FOR UPDATE`, lockIDs)
 
 	var order models.Order
 	err = tx.QueryRow(ctx, `
-INSERT INTO orders(status, currency, total_cents)
-VALUES ('pending_payment', $1, $2)
-RETURNING id, status, trim(currency), total_cents, created_at`, currency, total).
+INSERT INTO orders(status, currency, total_cents, idempotency_key, idempotency_request_hash)
+VALUES ('pending_payment', $1, $2, $3, $4)
+RETURNING id, status, trim(currency), total_cents, created_at`, currency, total, persistedIdempotencyKey, persistedRequestHash).
 		Scan(&order.ID, &order.Status, &order.Currency, &order.TotalCents, &order.CreatedAt)
 	if err != nil {
 		return models.Order{}, err
@@ -254,6 +284,31 @@ VALUES ($1, $2, $3, $4, $5, $6)`, order.ID, item.ProductID, item.ShopID, item.Pr
 
 	order.Items = orderItems
 	return order, nil
+}
+
+var ErrIdempotencyConflict = errors.New("idempotency key was already used with a different purchase")
+
+func loadOrder(ctx context.Context, tx pgx.Tx, id uuid.UUID) (models.Order, error) {
+	var order models.Order
+	err := tx.QueryRow(ctx, `SELECT id, status, trim(currency), total_cents, payment_reference, created_at, paid_at FROM orders WHERE id = $1`, id).
+		Scan(&order.ID, &order.Status, &order.Currency, &order.TotalCents, &order.PaymentReference, &order.CreatedAt, &order.PaidAt)
+	if err != nil {
+		return models.Order{}, err
+	}
+	rows, err := tx.Query(ctx, `SELECT product_id, shop_id, product_name, unit_price_cents, quantity, unit_price_cents * quantity FROM order_items WHERE order_id = $1 ORDER BY id`, id)
+	if err != nil {
+		return models.Order{}, err
+	}
+	defer rows.Close()
+	order.Items = make([]models.OrderItem, 0)
+	for rows.Next() {
+		var item models.OrderItem
+		if err := rows.Scan(&item.ProductID, &item.ShopID, &item.ProductName, &item.UnitPriceCents, &item.Quantity, &item.SubtotalCents); err != nil {
+			return models.Order{}, err
+		}
+		order.Items = append(order.Items, item)
+	}
+	return order, rows.Err()
 }
 
 func (r *CatalogRepository) ConfirmOrderPayment(ctx context.Context, orderID uuid.UUID, req models.PaymentConfirmationRequest) error {

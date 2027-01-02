@@ -22,6 +22,14 @@ var ErrTokenCurrencyMismatch = errors.New("payment currency does not match the t
 type TokenStore struct{ client *redis.Client }
 
 var reservePaymentScript = redis.NewScript(`
+local previous = redis.call('GET', KEYS[2])
+if previous then
+  local saved = cjson.decode(previous)
+  if saved.fingerprint ~= ARGV[3] then return {'idempotency_conflict'} end
+  local current = redis.call('GET', KEYS[1])
+  if current then return {'already_reserved', current} end
+  return {'already_reserved', saved.record}
+end
 local raw = redis.call('GET', KEYS[1])
 if not raw then return {'missing'} end
 local record = cjson.decode(raw)
@@ -35,6 +43,7 @@ local ttl = redis.call('PTTL', KEYS[1])
 if ttl <= 0 then return {'missing'} end
 record.spent_cents = spent + amount
 redis.call('SET', KEYS[1], cjson.encode(record), 'PX', ttl)
+redis.call('SET', KEYS[2], cjson.encode({fingerprint=ARGV[3], record=cjson.encode(record)}), 'PX', ttl)
 return {'reserved', cjson.encode(record)}
 `)
 
@@ -86,8 +95,8 @@ func (s *TokenStore) AgentTokenExists(ctx context.Context, tokenHash string) (bo
 	return count > 0, err
 }
 
-func (s *TokenStore) ReservePayment(ctx context.Context, tokenHash string, amountCents int64, currency string) (models.AgentTokenRecord, error) {
-	result, err := reservePaymentScript.Run(ctx, s.client, []string{"payment:agent-token:" + tokenHash}, strconv.FormatInt(amountCents, 10), strings.ToUpper(currency)).Slice()
+func (s *TokenStore) ReservePayment(ctx context.Context, tokenHash string, amountCents int64, currency, idempotencyKey, fingerprint string) (models.AgentTokenRecord, error) {
+	result, err := reservePaymentScript.Run(ctx, s.client, []string{"payment:agent-token:" + tokenHash, "payment:reservation:" + idempotencyKey}, strconv.FormatInt(amountCents, 10), strings.ToUpper(currency), fingerprint).Slice()
 	if err != nil {
 		return models.AgentTokenRecord{}, fmt.Errorf("reserve token budget: %w", err)
 	}
@@ -104,7 +113,9 @@ func (s *TokenStore) ReservePayment(ctx context.Context, tokenHash string, amoun
 		return models.AgentTokenRecord{}, ErrTotalSpendLimit
 	case "currency_mismatch":
 		return models.AgentTokenRecord{}, ErrTokenCurrencyMismatch
-	case "reserved":
+	case "idempotency_conflict":
+		return models.AgentTokenRecord{}, ErrIdempotencyConflict
+	case "reserved", "already_reserved":
 		if len(result) < 2 {
 			return models.AgentTokenRecord{}, errors.New("missing reserved token record")
 		}
@@ -117,6 +128,8 @@ func (s *TokenStore) ReservePayment(ctx context.Context, tokenHash string, amoun
 		return models.AgentTokenRecord{}, fmt.Errorf("unexpected Redis reservation status %q", status)
 	}
 }
+
+var ErrIdempotencyConflict = errors.New("idempotency key was reused with different payment details")
 
 func (s *TokenStore) ReleasePaymentReservation(ctx context.Context, tokenHash string, paymentID string, amountCents int64) error {
 	_, err := releasePaymentScript.Run(ctx, s.client,

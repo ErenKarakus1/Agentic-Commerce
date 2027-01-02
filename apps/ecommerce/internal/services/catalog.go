@@ -72,11 +72,11 @@ func (s *CatalogService) ArchiveProduct(ctx context.Context, productID uuid.UUID
 	return s.repository.ArchiveProduct(ctx, productID)
 }
 
-func (s *CatalogService) CreateOrder(ctx context.Context, req models.CreateOrderRequest) (models.Order, error) {
+func (s *CatalogService) CreateOrder(ctx context.Context, req models.CreateOrderRequest, idempotencyKey uuid.UUID) (models.Order, error) {
 	if err := validations.ValidateCreateOrderRequest(req); err != nil {
 		return models.Order{}, err
 	}
-	return s.repository.CreateOrder(ctx, req)
+	return s.repository.CreateOrder(ctx, req, idempotencyKey)
 }
 
 func (s *CatalogService) ConfirmOrderPayment(ctx context.Context, orderID uuid.UUID, req models.PaymentConfirmationRequest) error {

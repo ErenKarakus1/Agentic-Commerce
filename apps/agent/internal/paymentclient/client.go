@@ -132,7 +132,7 @@ func (c *Client) CancelScheduledPayment(ctx context.Context, agentID, paymentID 
 	return payment, nil
 }
 
-func (c *Client) CreatePayment(ctx context.Context, token string, order models.Order) (models.Payment, error) {
+func (c *Client) CreatePayment(ctx context.Context, token string, order models.Order, idempotencyKey uuid.UUID) (models.Payment, error) {
 	body := struct {
 		OrderID     uuid.UUID `json:"order_id"`
 		AmountCents int64     `json:"amount_cents"`
@@ -148,6 +148,7 @@ func (c *Client) CreatePayment(ctx context.Context, token string, order models.O
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", idempotencyKey.String())
 	response, err := c.http.Do(request)
 	if err != nil {
 		return models.Payment{}, fmt.Errorf("call Payment Provider: %w", err)

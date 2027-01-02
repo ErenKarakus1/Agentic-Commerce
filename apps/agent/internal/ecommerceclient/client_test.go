@@ -36,20 +36,22 @@ func TestReadErrorMapsEcommerceFailures(t *testing.T) {
 func TestClientCreateOrderUsesAgentServiceKey(t *testing.T) {
 	var gotKey string
 	var gotPath string
+	var gotIdempotencyKey string
 	orderID := uuid.New()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotKey, gotPath = r.Header.Get("X-Ecommerce-Agent-Service-Key"), r.URL.Path
+		gotKey, gotPath, gotIdempotencyKey = r.Header.Get("X-Ecommerce-Agent-Service-Key"), r.URL.Path, r.Header.Get("Idempotency-Key")
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprintf(w, `{"id":%q,"status":"pending_payment","currency":"USD","total_cents":250,"items":[]}`, orderID.String())
 	}))
 	defer server.Close()
 	client := New(server.URL+"/", "agent-secret")
-	order, err := client.CreateOrder(context.Background(), models.CreatePurchaseRequest{Items: []models.CreatePurchaseItemRequest{{ProductID: uuid.New(), Quantity: 1}}})
+	idempotencyKey := uuid.New()
+	order, err := client.CreateOrder(context.Background(), models.CreatePurchaseRequest{Items: []models.CreatePurchaseItemRequest{{ProductID: uuid.New(), Quantity: 1}}}, idempotencyKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotKey != "agent-secret" || gotPath != "/api/v1/orders" {
-		t.Fatalf("request key/path = %q %q", gotKey, gotPath)
+	if gotKey != "agent-secret" || gotPath != "/api/v1/orders" || gotIdempotencyKey != idempotencyKey.String() {
+		t.Fatalf("request key/path/idempotency = %q %q %q", gotKey, gotPath, gotIdempotencyKey)
 	}
 	if order.ID != orderID {
 		t.Fatalf("order id = %s, want %s", order.ID, orderID)

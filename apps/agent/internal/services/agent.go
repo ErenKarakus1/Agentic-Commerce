@@ -41,11 +41,10 @@ func NewAgentService(openAIKey, model, ecommerceURL, ecommerceAgentServiceKey, p
 	}
 }
 
-func (s *AgentService) CreatePurchase(ctx context.Context, req models.CreatePurchaseRequest) (models.PurchaseResponse, error) {
-	return s.CreatePurchaseWithToken(ctx, req, "")
-}
-
-func (s *AgentService) CreatePurchaseWithToken(ctx context.Context, req models.CreatePurchaseRequest, requestToken string) (models.PurchaseResponse, error) {
+func (s *AgentService) CreatePurchaseWithToken(ctx context.Context, req models.CreatePurchaseRequest, requestToken string, idempotencyKey uuid.UUID) (models.PurchaseResponse, error) {
+	if idempotencyKey == uuid.Nil {
+		return models.PurchaseResponse{}, errors.New("idempotency key is required")
+	}
 	if err := validations.ValidateCreatePurchaseRequest(req); err != nil {
 		return models.PurchaseResponse{}, err
 	}
@@ -60,11 +59,11 @@ func (s *AgentService) CreatePurchaseWithToken(ctx context.Context, req models.C
 	if s.agentID == uuid.Nil {
 		return models.PurchaseResponse{}, ErrAgentIdentityNotConfigured
 	}
-	order, err := s.catalog.CreateOrder(ctx, req)
+	order, err := s.catalog.CreateOrder(ctx, req, idempotencyKey)
 	if err != nil {
 		return models.PurchaseResponse{}, err
 	}
-	payment, err := s.payments.CreatePayment(ctx, requestToken, order)
+	payment, err := s.payments.CreatePayment(ctx, requestToken, order, idempotencyKey)
 	if err != nil {
 		if isDefinitivePaymentRejection(err) {
 			if releaseErr := s.catalog.FailOrderPayment(ctx, order.ID); releaseErr != nil {
@@ -103,7 +102,7 @@ func (s *AgentService) CreateScheduledPurchaseWithToken(ctx context.Context, req
 	if s.agentID == uuid.Nil {
 		return models.ScheduledPurchaseResponse{}, ErrAgentIdentityNotConfigured
 	}
-	order, err := s.catalog.CreateOrder(ctx, resolved)
+	order, err := s.catalog.CreateOrder(ctx, resolved, uuid.Nil)
 	if err != nil {
 		return models.ScheduledPurchaseResponse{}, err
 	}

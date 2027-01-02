@@ -70,6 +70,20 @@ func TestSearchRejectsWhenAgentKeyIsNotConfigured(t *testing.T) {
 	}
 }
 
+func TestPurchaseRequiresIdempotencyKey(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	RegisterRoutes(router, nil, "agent-secret")
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/purchases", strings.NewReader(`{"items":[{"product_id":"11111111-1111-4111-8111-111111111111","quantity":1}]}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-Agent-API-Key", "agent-secret")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "idempotency_key_required") {
+		t.Fatalf("status/body = %d %s", response.Code, response.Body.String())
+	}
+}
+
 func TestConfigReportsOpenAIKeyStatusWithoutExposingKey(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()

@@ -207,7 +207,12 @@ func purchaseHandler(service *services.AgentService, agentAPIKey string) gin.Han
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		purchase, err := service.CreatePurchaseWithToken(ctx.Request.Context(), req, ctx.GetHeader("X-Payment-Agent-Token"))
+		idempotencyKey, parseErr := requiredIdempotencyKey(ctx.GetHeader("Idempotency-Key"))
+		if parseErr != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"code": "idempotency_key_required", "error": "Send a UUID Idempotency-Key with each purchase; reuse it when retrying the same purchase."})
+			return
+		}
+		purchase, err := service.CreatePurchaseWithToken(ctx.Request.Context(), req, ctx.GetHeader("X-Payment-Agent-Token"), idempotencyKey)
 		if err != nil {
 			var orderError *ecommerceclient.Error
 			if errors.As(err, &orderError) {
@@ -259,9 +264,19 @@ func orderFailureMessage(orderError *ecommerceclient.Error) string {
 		return "The selected items no longer match the requested price or currency constraints. Review the selection or search again."
 	case "product_unavailable":
 		return "One of the selected products is no longer available. Refresh the search and choose another item."
+	case "idempotency_key_reused":
+		return "This retry key was already used for a different purchase. Start a new purchase to receive a new key."
 	default:
 		return orderError.Message
 	}
+}
+
+func requiredIdempotencyKey(raw string) (uuid.UUID, error) {
+	key, err := uuid.Parse(strings.TrimSpace(raw))
+	if err != nil || key == uuid.Nil {
+		return uuid.Nil, errors.New("invalid or missing idempotency key")
+	}
+	return key, nil
 }
 
 func paymentFailureMessage(providerError *paymentclient.ProviderError) string {
@@ -353,7 +368,12 @@ func searchHandler(service *services.AgentService, agentAPIKey string) gin.Handl
 				request.Currency = *response.Criteria.Currency
 			}
 			if response.Criteria.Intent == "purchase" {
-				purchase, purchaseErr := service.CreatePurchaseWithToken(ctx.Request.Context(), request, ctx.GetHeader("X-Payment-Agent-Token"))
+				idempotencyKey, parseErr := requiredIdempotencyKey(ctx.GetHeader("Idempotency-Key"))
+				if parseErr != nil {
+					ctx.JSON(http.StatusBadRequest, gin.H{"code": "idempotency_key_required", "error": "Send a UUID Idempotency-Key with each purchase; reuse it when retrying the same purchase."})
+					return
+				}
+				purchase, purchaseErr := service.CreatePurchaseWithToken(ctx.Request.Context(), request, ctx.GetHeader("X-Payment-Agent-Token"), idempotencyKey)
 				if purchaseErr != nil {
 					if errors.Is(purchaseErr, services.ErrPurchaseHistorySave) {
 						response.Action = &models.PurchaseAction{Kind: "purchase", Order: purchase.Order, Payment: purchase.Payment}

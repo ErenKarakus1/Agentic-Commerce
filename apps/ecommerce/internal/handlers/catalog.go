@@ -398,7 +398,16 @@ func createOrderHandler(service *services.CatalogService, agentServiceKey string
 			return
 		}
 
-		order, err := service.CreateOrder(ctx.Request.Context(), req)
+		var idempotencyKey uuid.UUID
+		if rawKey := strings.TrimSpace(ctx.GetHeader("Idempotency-Key")); rawKey != "" {
+			parsed, parseErr := uuid.Parse(rawKey)
+			if parseErr != nil || parsed == uuid.Nil {
+				ctx.JSON(http.StatusBadRequest, gin.H{"error": "Idempotency-Key must be a non-empty UUID"})
+				return
+			}
+			idempotencyKey = parsed
+		}
+		order, err := service.CreateOrder(ctx.Request.Context(), req, idempotencyKey)
 		if err != nil {
 			switch {
 			case errors.Is(err, repository.ErrProductNotFound):
@@ -411,6 +420,8 @@ func createOrderHandler(service *services.CatalogService, agentServiceKey string
 				ctx.JSON(http.StatusConflict, gin.H{"error": "order total exceeds max_total_cents"})
 			case errors.Is(err, repository.ErrOrderConstraintViolation):
 				ctx.JSON(http.StatusConflict, gin.H{"error": "order does not satisfy the requested constraints"})
+			case errors.Is(err, repository.ErrIdempotencyConflict):
+				ctx.JSON(http.StatusConflict, gin.H{"code": "idempotency_key_reused", "error": "Idempotency-Key was already used for a different purchase"})
 			default:
 				internalError(ctx, err)
 			}

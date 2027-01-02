@@ -254,6 +254,8 @@ A fresh Agent history gets eight clearly marked sample purchases: five pans and 
 
 Search, comparison, and purchase-history requests need the Agent API key. Purchase and schedule requests also need a valid Payment Provider token within its limits. Listing requests return up to the requested number of recent matching purchases, including their purchase dates.
 
+Purchase API calls use a UUID `Idempotency-Key` header. Reuse the same key when retrying the same purchase after a timeout or lost response; the Agent, Ecommerce, and Payment Provider return the original order and payment instead of reserving stock or token budget twice. Use a new key for a new purchase. Reusing a key with different purchase details returns `409 Conflict`. The Agent frontend creates a key for each purchase action.
+
 ### Enable natural-language requests
 
 Set `OPENAI_API_KEY` in `.env` and recreate the Agent service:

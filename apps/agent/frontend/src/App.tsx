@@ -9,6 +9,7 @@ type Payment = { id: string; order_id: string; amount_cents: number; currency: s
 type History = { order_id: string; total_cents: number; currency: string; items: OrderItem[]; purchased_at: string; is_demo: boolean }
 type Toast = { kind: 'error' | 'success'; message: string }
 type OpenAIStatus = 'checking' | 'configured' | 'missing' | 'unavailable'
+class HttpError extends Error { constructor(message: string, readonly status: number) { super(message) } }
 const readKey = () => sessionStorage.getItem('agent-api-key') ?? ''
 const money = (cents: number, currency = 'USD') => new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(cents / 100)
 const date = (value: string) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
@@ -18,7 +19,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     let message = `Request failed (${response.status})`
     try { const body = await response.json() as { error?: string }; message = body.error || message } catch { /* keep status */ }
-    throw new Error(message)
+    throw new HttpError(message, response.status)
   }
   return response.status === 204 ? undefined as T : response.json() as Promise<T>
 }
@@ -72,6 +73,7 @@ export default function App() {
   const [busy, setBusy] = useState('')
   const [toast, setToast] = useState<Toast | null>(null)
   const toastTimer = useRef<number | null>(null)
+  const pendingIdempotencyKeys = useRef(new Map<string, string>())
   const total = search?.results.reduce((sum, item) => sum + (Number(selected[item.product.id] ?? '0') || 0) * item.product.price_cents, 0) ?? 0
   const orderedHistory = [...history].sort((a, b) => Date.parse(b.purchased_at) - Date.parse(a.purchased_at) || b.order_id.localeCompare(a.order_id))
   const orderedSchedules = [...scheduled].sort((a, b) => {
@@ -103,15 +105,26 @@ export default function App() {
     return () => { mounted = false }
   }, [])
   function fail(reason: unknown) { notify('error', reason instanceof Error ? reason.message : 'Something went wrong') }
+  function idempotencyKey(fingerprint: string) {
+    let key = pendingIdempotencyKeys.current.get(fingerprint)
+    if (!key) { key = crypto.randomUUID(); pendingIdempotencyKeys.current.set(fingerprint, key) }
+    return key
+  }
+  function clearDefinitiveFailure(fingerprint: string, reason: unknown) {
+    if (reason instanceof HttpError && reason.status < 500) pendingIdempotencyKeys.current.delete(fingerprint)
+  }
   async function find(event: FormEvent) {
     event.preventDefault(); if (!prompt.trim()) return
     if (!apiKey.trim()) { notify('error', 'Enter the Agent API key before searching or comparing products.'); return }
     setBusy('search'); clearToast(); setPurchase(null)
+    const searchRequest = { request: prompt.trim(), time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+    const keyFingerprint = `search:${JSON.stringify(searchRequest)}`
     try {
       const result = await request<SearchResult>('/api/v1/search', {
-        ...json({ request: prompt.trim(), time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
-        headers: { 'Content-Type': 'application/json', ...(apiKey.trim() ? { 'X-Agent-API-Key': apiKey.trim() } : {}), ...(paymentToken.trim() ? { 'X-Payment-Agent-Token': paymentToken.trim() } : {}) },
+        ...json(searchRequest),
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey(keyFingerprint), ...(apiKey.trim() ? { 'X-Agent-API-Key': apiKey.trim() } : {}), ...(paymentToken.trim() ? { 'X-Payment-Agent-Token': paymentToken.trim() } : {}) },
       })
+      pendingIdempotencyKeys.current.delete(keyFingerprint)
       setSearch(result.action ? { ...result, results: subtractOrderStock(result.results, result.action.order) } : result); setSelected(initialQuantities(result))
       if (result.action) {
         setPurchase({ order: result.action.order, payment: result.action.payment })
@@ -121,7 +134,7 @@ export default function App() {
       } else if (result.criteria.intent === 'purchase' || result.criteria.intent === 'schedule') {
         notify('error', 'I could not find an available match within those constraints. Try a broader request.')
       }
-    } catch (reason) { fail(reason) } finally { setBusy('') }
+    } catch (reason) { clearDefinitiveFailure(keyFingerprint, reason); fail(reason) } finally { setBusy('') }
   }
   async function loadHistory() {
     if (!apiKey.trim()) { notify('error', 'Enter the Agent API key to view purchase history.'); return }
@@ -163,18 +176,21 @@ export default function App() {
     if (scheduledPayment && !scheduleAt) { notify('error', 'Choose a time for the scheduled payment.'); return }
     const criteria = search?.criteria
     const cap = criteria?.max_total_cents ?? total
+    const purchaseRequest = { items, natural_language: prompt.trim(), max_total_cents: cap || undefined, min_price_cents: criteria?.min_price_cents ?? undefined, max_price_cents: criteria?.max_price_cents ?? undefined, currency: criteria?.currency ?? undefined, ...(scheduledPayment ? { scheduled_at: new Date(scheduleAt).toISOString() } : {}) }
+    const keyFingerprint = `purchase:${JSON.stringify(purchaseRequest)}`
     setBusy(scheduledPayment ? 'schedule' : 'purchase'); clearToast(); setPurchase(null)
     try {
       const result = await request<{ order: Order; payment: Payment }>(scheduledPayment ? '/api/v1/scheduled-purchases' : '/api/v1/purchases', {
-        ...json({ items, natural_language: prompt.trim(), max_total_cents: cap || undefined, min_price_cents: criteria?.min_price_cents ?? undefined, max_price_cents: criteria?.max_price_cents ?? undefined, currency: criteria?.currency ?? undefined, ...(scheduledPayment ? { scheduled_at: new Date(scheduleAt).toISOString() } : {}) }),
-        headers: { 'Content-Type': 'application/json', 'X-Agent-API-Key': apiKey, ...(paymentToken.trim() ? { 'X-Payment-Agent-Token': paymentToken.trim() } : {}) },
+        ...json(purchaseRequest),
+        headers: { 'Content-Type': 'application/json', ...(scheduledPayment ? {} : { 'Idempotency-Key': idempotencyKey(keyFingerprint) }), 'X-Agent-API-Key': apiKey, ...(paymentToken.trim() ? { 'X-Payment-Agent-Token': paymentToken.trim() } : {}) },
       })
+      if (!scheduledPayment) pendingIdempotencyKeys.current.delete(keyFingerprint)
       setSearch((current) => current ? { ...current, results: subtractOrderStock(current.results, result.order) } : current)
       setSelected({})
       setPurchase(result); notify('success', scheduledPayment ? 'Payment scheduled.' : 'Purchase completed.')
       if (!scheduledPayment) await loadHistory()
       else await loadSchedules()
-    } catch (reason) { fail(reason) } finally { setBusy('') }
+    } catch (reason) { if (!scheduledPayment) clearDefinitiveFailure(keyFingerprint, reason); fail(reason) } finally { setBusy('') }
   }
   function chooseProduct(product: Product, rawQuantity: string) {
     if (Number(rawQuantity) > 0) {
