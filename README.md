@@ -192,6 +192,8 @@ The Agent UI keeps these credentials in the current browser tab. No container re
 
 With `OPENAI_API_KEY` configured and the Agent API key entered, try prompts like these:
 
+A fresh Agent history gets eight clearly marked sample purchases: five pans and three coffee grinders. They make the history prompts work before the first real purchase. Existing purchase history is left alone. Sample entries are not completed payments; purchase and schedule prompts still need a valid Payment Provider token.
+
 - **Find products:** `Find a handmade ceramic lamp under $80 that's in stock.`
 - **Search a shop:** `Find coffee beans from Northside Roasters.`
 - **Set quantity and budgets:** `Find 2 desk lamps under $30 each, with a total budget of $50.`

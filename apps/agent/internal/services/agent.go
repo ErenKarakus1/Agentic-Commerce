@@ -635,6 +635,7 @@ func matchingPurchaseHistory(history []models.PurchaseHistoryEntry, terms []stri
 			OrderID:     entry.OrderID,
 			Currency:    entry.Currency,
 			PurchasedAt: entry.PurchasedAt,
+			IsDemo:      entry.IsDemo,
 			Items:       items,
 		})
 		if len(matches) == limit {

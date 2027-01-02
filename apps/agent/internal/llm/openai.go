@@ -373,6 +373,9 @@ func requestWithHistoryContext(requestText string, history []models.PurchaseHist
 		}
 		context.WriteString("- Purchased at ")
 		context.WriteString(entry.PurchasedAt.UTC().Format(time.RFC3339))
+		if entry.IsDemo {
+			context.WriteString(" (sample purchase, not a completed real payment)")
+		}
 		context.WriteString(": ")
 		for j, item := range entry.Items {
 			if j >= 5 {

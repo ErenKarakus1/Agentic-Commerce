@@ -71,6 +71,7 @@ type PurchaseHistoryResult struct {
 	OrderID     uuid.UUID                `json:"order_id"`
 	Currency    string                   `json:"currency"`
 	PurchasedAt time.Time                `json:"purchased_at"`
+	IsDemo      bool                     `json:"is_demo"`
 	Items       []PurchaseHistoryProduct `json:"items"`
 }
 
@@ -163,6 +164,7 @@ type PurchaseHistoryEntry struct {
 	Currency         string      `json:"currency"`
 	Items            []OrderItem `json:"items"`
 	PurchasedAt      time.Time   `json:"purchased_at"`
+	IsDemo           bool        `json:"is_demo"`
 }
 
 type ScheduledPurchaseResponse struct {

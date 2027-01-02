@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"strings"
 
@@ -24,6 +25,13 @@ func main() {
 	}
 
 	historyRepository := repository.NewPurchaseHistoryRepository(pool)
+	seeded, err := historyRepository.SeedDemoIfEmpty(context.Background(), cfg.AgentID)
+	if err != nil {
+		log.Fatalf("seed sample purchase history: %v", err)
+	}
+	if seeded {
+		log.Printf("seeded sample purchase history for Agent %s", cfg.AgentID)
+	}
 	agentService := services.NewAgentService(cfg.OpenAIAPIKey, cfg.OpenAIModel, cfg.EcommerceBaseURL, cfg.EcommerceAgentServiceKey, cfg.PaymentProviderURL, cfg.PaymentProviderInternalKey, cfg.AgentID, historyRepository)
 
 	router := gin.Default()

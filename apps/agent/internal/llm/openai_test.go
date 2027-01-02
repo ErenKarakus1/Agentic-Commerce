@@ -87,6 +87,20 @@ func TestParseProductRequestRecognizesHistoryListingLimit(t *testing.T) {
 	}
 }
 
+func TestHistoryContextLabelsSamplePurchases(t *testing.T) {
+	history := []models.PurchaseHistoryEntry{{
+		IsDemo: true, PurchasedAt: time.Date(2025, time.May, 20, 12, 30, 0, 0, time.UTC),
+		Currency: "USD", Items: []models.OrderItem{{ProductName: "Carbon Pan", Quantity: 1, UnitPriceCents: 4200}},
+	}}
+	context := requestWithHistoryContext("Buy the same pan I bought last time", history)
+	if !strings.Contains(context, "sample purchase, not a completed real payment") {
+		t.Fatalf("sample history was not labeled for the LLM: %q", context)
+	}
+	if !strings.Contains(context, "Carbon Pan (quantity 1, unit price USD 4200 cents)") {
+		t.Fatalf("sample product details were not retained: %q", context)
+	}
+}
+
 func TestParseProductRequestKeepsSeparatePurchaseItemsAndQuantities(t *testing.T) {
 	response := `{"status":"completed","output":[{"content":[{"type":"output_text","text":"{\"intent\":\"purchase\",\"quantity\":3,\"scheduled_at\":null,\"search_terms\":[\"Juniper Brass Desk Lamp\",\"10-Inch Cast Iron Skillet\"],\"requested_items\":[{\"search_term\":\"Juniper Brass Desk Lamp\",\"quantity\":2},{\"search_term\":\"10-Inch Cast Iron Skillet\",\"quantity\":1}],\"min_price_cents\":null,\"max_price_cents\":null,\"max_total_cents\":null,\"currency\":null,\"shop_name\":null,\"in_stock_only\":false,\"sort_by\":\"relevance\"}"}]}]}`
 	criteria, err := fakeParser(response, http.StatusOK, nil).ParseProductRequest(context.Background(), "buy 2 Juniper Brass Desk Lamps and 1 cast iron skillet", nil)

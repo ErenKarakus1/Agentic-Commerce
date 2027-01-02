@@ -172,6 +172,31 @@ func TestCommerceJourney(t *testing.T) {
 		var health map[string]any
 		service.call(t, http.MethodGet, "/health", nil, nil, &health, http.StatusOK)
 	}
+	var demoHistory []struct {
+		IsDemo bool `json:"is_demo"`
+		Items  []struct {
+			ProductName string `json:"product_name"`
+		} `json:"items"`
+	}
+	agent.call(t, http.MethodGet, "/api/v1/purchase-history", nil, map[string]string{"X-Agent-API-Key": agentAPIKey}, &demoHistory, http.StatusOK)
+	panPurchases, grinderPurchases := 0, 0
+	for _, purchase := range demoHistory {
+		if !purchase.IsDemo {
+			t.Fatalf("fresh E2E Agent history includes a non-sample purchase: %#v", purchase)
+		}
+		for _, item := range purchase.Items {
+			name := strings.ToLower(item.ProductName)
+			if strings.Contains(name, "pan") || strings.Contains(name, "skillet") {
+				panPurchases++
+			}
+			if strings.Contains(name, "coffee grinder") {
+				grinderPurchases++
+			}
+		}
+	}
+	if panPurchases < 5 || grinderPurchases < 3 {
+		t.Fatalf("seeded purchase history has %d pans and %d grinders, want at least 5 and 3", panPurchases, grinderPurchases)
+	}
 
 	unique := strconv.FormatInt(time.Now().UTC().UnixNano(), 10)
 	var shop struct {

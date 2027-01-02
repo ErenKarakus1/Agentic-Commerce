@@ -20,7 +20,7 @@ func TestMatchingPurchaseHistoryFiltersAndLimitsNewestMatches(t *testing.T) {
 	newerPanID := uuid.MustParse("22222222-2222-4222-8222-222222222222")
 	history := []models.PurchaseHistoryEntry{
 		{OrderID: uuid.New(), PurchasedAt: time.Date(2025, 6, 4, 0, 0, 0, 0, time.UTC), Items: []models.OrderItem{{ProductName: "Coffee Grinder", Quantity: 1}}},
-		{OrderID: newerPanID, Currency: "USD", PurchasedAt: time.Date(2025, 6, 3, 0, 0, 0, 0, time.UTC), Items: []models.OrderItem{{ProductName: "Everyday Pan", Quantity: 1, SubtotalCents: 3900}, {ProductName: "Coffee Grinder", Quantity: 1, SubtotalCents: 2500}}},
+		{OrderID: newerPanID, Currency: "USD", IsDemo: true, PurchasedAt: time.Date(2025, 6, 3, 0, 0, 0, 0, time.UTC), Items: []models.OrderItem{{ProductName: "Everyday Pan", Quantity: 1, SubtotalCents: 3900}, {ProductName: "Coffee Grinder", Quantity: 1, SubtotalCents: 2500}}},
 		{OrderID: olderPanID, Currency: "USD", PurchasedAt: time.Date(2025, 5, 30, 0, 0, 0, 0, time.UTC), Items: []models.OrderItem{{ProductName: "Cast Iron Pan", Quantity: 2, SubtotalCents: 8000}}},
 	}
 
@@ -33,6 +33,9 @@ func TestMatchingPurchaseHistoryFiltersAndLimitsNewestMatches(t *testing.T) {
 	}
 	if got[0].Currency != "USD" || got[0].Items[0].SubtotalCents != 3900 {
 		t.Fatalf("purchase details were not preserved: %#v", got[0])
+	}
+	if !got[0].IsDemo {
+		t.Fatal("sample purchase marker was not preserved")
 	}
 }
 
