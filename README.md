@@ -113,17 +113,17 @@ sequenceDiagram
     participant HistoryDB
 
     Shopper->>UI: Enter a purchase request
-    UI->>Agent: Send request and credentials
+    UI->>Agent: Send purchase, credentials, and Idempotency-Key
     Agent->>OpenAI: Parse products, quantities, and limits
     OpenAI-->>Agent: Return purchase criteria
     Agent->>Ecommerce: Search catalog
     Ecommerce-->>Agent: Matching products and stock
-    Agent->>Ecommerce: Create pending order
+    Agent->>Ecommerce: Create or reuse order for the key
     Ecommerce-->>Agent: Return order and reserve stock
-    Agent->>Provider: Pay with short-lived token
+    Agent->>Provider: Pay with short-lived token and same key
     Provider->>Ecommerce: Verify order and amount
     Ecommerce-->>Provider: Confirm order is awaiting payment
-    Provider->>Redis: Check token limits and reserve spend
+    Provider->>Redis: Check limits and reserve spend once for the key
 
     alt Token is valid and within its limits
         Redis-->>Provider: Authorize payment
@@ -142,6 +142,8 @@ sequenceDiagram
         Agent-->>UI: Return payment error
         UI-->>Shopper: Show failure reason
     end
+
+    Note over UI,Provider: A same-key retry returns the original order and payment; changed purchase details conflict.
 ```
 
 ### Scheduled payment lifecycle
@@ -284,7 +286,7 @@ go -C tools/test-runner run . -e2e
 
 The `-e2e` option builds and starts the required Compose services with the E2E profile before running the test journey. When the run finishes, the runner removes the E2E-only Agent container and its test data from PostgreSQL and Redis. Docker Desktop or another Docker Compose runtime must already be running. If a run is interrupted, `go -C tools/test-runner run . -e2e-cleanup` performs the same cleanup.
 
-The E2E journey creates a uniquely named shop and product in the configured local databases. It exercises purchase and history ordering; insufficient stock; per-payment, total-budget, currency, and concurrent-spend limits; scheduled-payment limits and ordering; schedule cancellation and repeated cancellation; inventory and token-budget release; and purchase/schedule attempts after token revocation.
+The E2E journey creates a uniquely named shop and product in the configured local databases. It exercises idempotent purchase retries, verifies token budget is charged once, and checks that changed purchase or payment details under the same key are rejected. It also covers purchase and history ordering; insufficient stock; per-payment, total-budget, currency, and concurrent-spend limits; scheduled-payment limits and ordering; schedule cancellation and repeated cancellation; inventory and token-budget release; and purchase/schedule attempts after token revocation.
 
 The E2E journey uses a dedicated Agent service at `http://localhost:8083`, with Agent ID `22222222-2222-4222-8222-222222222222` and API key `local-agent-e2e-api-key` by default. Its identity must differ from the main `AGENT_ID`; the test runner checks this before starting. Set `E2E_AGENT_ID` and `E2E_AGENT_API_KEY` in the environment or repository `.env` to customize the test identity; these values must match the `agent-e2e` Compose service configuration. The test still reads `ECOMMERCE_ADMIN_KEY`, `ECOMMERCE_AGENT_SERVICE_KEY`, and `PAYMENT_ADMIN_KEY` from `.env`. Use `E2E_ECOMMERCE_URL`, `E2E_PAYMENT_PROVIDER_URL`, and `E2E_AGENT_URL` to override local API addresses.
 
