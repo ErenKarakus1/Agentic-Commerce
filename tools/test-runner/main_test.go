@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -22,6 +23,13 @@ func TestValidateE2EAgentIdentity(t *testing.T) {
 	t.Setenv("E2E_AGENT_ID", "not-a-uuid")
 	if err := validateE2EAgentIdentity(root); err == nil {
 		t.Fatal("invalid E2E Agent ID was accepted")
+	}
+}
+
+func TestE2ERedisCleanupIncludesPaymentReservations(t *testing.T) {
+	query := e2eRedisKeysCleanupQuery("22222222-2222-4222-8222-222222222222")
+	if !strings.Contains(query, "'payment:reservation:' || idempotency_key::text") || !strings.Contains(query, "'payment:reservation:' || payment_reference::text") || !strings.Contains(query, "idempotency_key IS NOT NULL") {
+		t.Fatalf("E2E Redis cleanup query does not include purchase and schedule reservations: %s", query)
 	}
 }
 

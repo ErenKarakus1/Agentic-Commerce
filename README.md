@@ -290,7 +290,7 @@ The E2E journey creates a uniquely named shop and product in the configured loca
 
 The E2E journey uses a dedicated Agent service at `http://localhost:8083`, with Agent ID `22222222-2222-4222-8222-222222222222` and API key `local-agent-e2e-api-key` by default. Its identity must differ from the main `AGENT_ID`; the test runner checks this before starting. Set `E2E_AGENT_ID` and `E2E_AGENT_API_KEY` in the environment or repository `.env` to customize the test identity; these values must match the `agent-e2e` Compose service configuration. The test still reads `ECOMMERCE_ADMIN_KEY`, `ECOMMERCE_AGENT_SERVICE_KEY`, and `PAYMENT_ADMIN_KEY` from `.env`. Use `E2E_ECOMMERCE_URL`, `E2E_PAYMENT_PROVIDER_URL`, and `E2E_AGENT_URL` to override local API addresses.
 
-Cleanup removes E2E shops, products, linked orders, Agent purchase history, payments, issued token records, and their Redis keys. It leaves the main Agent and other services running. E2E catalog and payment data therefore do not remain visible after a completed run.
+Cleanup removes E2E shops, products, linked orders, Agent purchase history, payments, issued token records, and their Redis keys, including purchase idempotency and scheduled-payment reservation keys. It leaves the main Agent and other services running. E2E catalog and payment data therefore do not remain visible after a completed run.
 
 ## Security
 

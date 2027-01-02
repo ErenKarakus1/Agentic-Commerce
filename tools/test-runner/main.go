@@ -113,7 +113,7 @@ func cleanupE2ERecords(root string) error {
 	}
 	e2eAgentID := configuredValue(root, "E2E_AGENT_ID", defaultE2EAgentID)
 
-	keys, err := runPostgres(root, "payment_provider", "SELECT 'payment:agent-token:' || token_hash FROM agent_tokens WHERE agent_id = '"+e2eAgentID+"' UNION ALL SELECT 'payment:reservation-release:' || id::text FROM payments WHERE agent_id = '"+e2eAgentID+"';")
+	keys, err := runPostgres(root, "payment_provider", e2eRedisKeysCleanupQuery(e2eAgentID))
 	if err != nil {
 		return fmt.Errorf("list E2E Redis keys: %w", err)
 	}
@@ -152,6 +152,13 @@ COMMIT;`
 	}
 	fmt.Println("Removed E2E container, catalog, orders, purchase history, payments, tokens, and Redis keys.")
 	return nil
+}
+
+func e2eRedisKeysCleanupQuery(agentID string) string {
+	return "SELECT 'payment:agent-token:' || token_hash FROM agent_tokens WHERE agent_id = '" + agentID + "' " +
+		"UNION ALL SELECT 'payment:reservation-release:' || id::text FROM payments WHERE agent_id = '" + agentID + "' " +
+		"UNION ALL SELECT 'payment:reservation:' || payment_reference::text FROM payments WHERE agent_id = '" + agentID + "' " +
+		"UNION ALL SELECT 'payment:reservation:' || idempotency_key::text FROM payments WHERE agent_id = '" + agentID + "' AND idempotency_key IS NOT NULL;"
 }
 
 func runPostgres(root, database, sql string) (string, error) {
