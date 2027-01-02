@@ -1,10 +1,15 @@
 package services
 
 import (
-	"strings"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/ecommerceclient"
+	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/llm"
 	"github.com/ErenKarakus1/Agentic-Commerce/apps/agent/internal/models"
 	"github.com/google/uuid"
 )
@@ -30,25 +35,65 @@ func TestMatchingPurchaseHistoryFiltersAndLimitsNewestMatches(t *testing.T) {
 	}
 }
 
-func TestProductSearchVariantsIncludeCookwareSynonyms(t *testing.T) {
-	tests := []struct {
-		query string
-		want  string
-	}{
-		{query: "cast iron pan", want: "cast iron skillet"},
-		{query: "stainless-steel pan", want: "stainless steel frying pan"},
-		{query: "pans", want: "skillet"},
-		{query: "cast iron skillet", want: "cast iron pan"},
+type catalogResolverStub struct {
+	criteria models.SearchCriteria
+	matches  map[string][]uuid.UUID
+}
+
+func (s catalogResolverStub) ParseProductRequest(context.Context, string, []models.PurchaseHistoryEntry) (models.SearchCriteria, error) {
+	return s.criteria, nil
+}
+
+func (s catalogResolverStub) ResolveProductMatches(_ context.Context, phrase string, _ []models.Product) ([]uuid.UUID, error) {
+	return s.matches[phrase], nil
+}
+
+var _ llm.Parser = catalogResolverStub{}
+var _ llm.CatalogProductResolver = catalogResolverStub{}
+
+func TestSearchUsesCatalogAwareResolutionForUnmatchedTerms(t *testing.T) {
+	shopID := uuid.New()
+	castIronID, stainlessID := uuid.New(), uuid.New()
+	products := []models.Product{
+		{ID: castIronID, ShopID: shopID, Name: "10-Inch Cast Iron Skillet", Description: "Cast iron cookware", PriceCents: 3200, Currency: "USD", Stock: 10},
+		{ID: stainlessID, ShopID: shopID, Name: "Stainless Steel Everyday Frying Pan", Description: "Stainless steel cookware", PriceCents: 3800, Currency: "USD", Stock: 10},
 	}
-	for _, tt := range tests {
-		t.Run(tt.query, func(t *testing.T) {
-			for _, variant := range productSearchVariants(tt.query) {
-				if strings.EqualFold(variant, tt.want) {
-					return
-				}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/shops":
+			_ = json.NewEncoder(w).Encode([]models.Shop{{ID: shopID, Name: "Demo Kitchen"}})
+		case "/api/v1/products":
+			if r.URL.Query().Get("q") != "" {
+				_ = json.NewEncoder(w).Encode([]models.Product{})
+				return
 			}
-			t.Fatalf("variants for %q do not include %q: %#v", tt.query, tt.want, productSearchVariants(tt.query))
-		})
+			_ = json.NewEncoder(w).Encode(products)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	criteria := models.SearchCriteria{Intent: "compare", Quantity: 1, SearchTerms: []string{"cast iron pan", "stainless steel pan"}, SortBy: "relevance"}
+	parser := catalogResolverStub{criteria: criteria, matches: map[string][]uuid.UUID{
+		"cast iron pan":       {castIronID},
+		"stainless steel pan": {stainlessID},
+	}}
+	service := &AgentService{parser: parser, catalog: ecommerceclient.New(server.URL, "")}
+	response, err := service.Search(context.Background(), models.SearchRequest{Request: "Compare a cast-iron pan and a stainless-steel pan"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Results) != 2 {
+		t.Fatalf("got %d results, want both semantically matched products: %#v", len(response.Results), response.Results)
+	}
+	matched := map[string]uuid.UUID{}
+	for _, result := range response.Results {
+		matched[result.MatchedTerm] = result.Product.ID
+	}
+	if matched["cast iron pan"] != castIronID || matched["stainless steel pan"] != stainlessID {
+		t.Fatalf("semantic matches = %#v", matched)
 	}
 }
 

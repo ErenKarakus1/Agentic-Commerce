@@ -198,6 +198,35 @@ func TestCompareProductsValidatesRecommendation(t *testing.T) {
 	}
 }
 
+func TestResolveProductMatchesOnlyReturnsCatalogIDs(t *testing.T) {
+	wantedID, otherID := uuid.New(), uuid.New()
+	response := `{"status":"completed","output":[{"content":[{"type":"output_text","text":"{\"product_ids\":[\"` + wantedID.String() + `\",\"` + uuid.NewString() + `\",\"not-a-uuid\",\"` + wantedID.String() + `\"]}"}]}]}`
+	parser := fakeParser(response, http.StatusOK, func(request *http.Request) {
+		var body struct {
+			Input []struct {
+				Content string `json:"content"`
+			} `json:"input"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+			return
+		}
+		if len(body.Input) != 2 || !strings.Contains(body.Input[1].Content, "cast iron pan") || !strings.Contains(body.Input[1].Content, wantedID.String()) {
+			t.Errorf("catalog candidates missing from resolver request: %#v", body.Input)
+		}
+	})
+	matches, err := parser.ResolveProductMatches(context.Background(), "cast iron pan", []models.Product{
+		{ID: wantedID, Name: "10-Inch Cast Iron Skillet", Description: "Cast iron cookware."},
+		{ID: otherID, Name: "Stainless Steel Frying Pan", Description: "Stainless steel cookware."},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 1 || matches[0] != wantedID {
+		t.Fatalf("matches = %#v, want only %s", matches, wantedID)
+	}
+}
+
 func TestCompareProductsRejectsInvalidInputs(t *testing.T) {
 	if _, err := NewOpenAIParser("", "model").CompareProducts(context.Background(), "compare", nil); err != ErrNotConfigured {
 		t.Fatalf("error = %v", err)

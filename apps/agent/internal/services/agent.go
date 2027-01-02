@@ -305,10 +305,7 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 	if criteria.Intent != "compare" && len(criteria.RequestedItems) == 0 {
 		terms = terms[:1]
 	}
-	matchAllTerms := criteria.Intent != "compare" && len(criteria.RequestedItems) == 0
-	productsByID := make(map[uuid.UUID]models.Product)
-	matchedTermByID := make(map[uuid.UUID]string)
-	matchCountByID := make(map[uuid.UUID]int)
+	productsByTerm := make(map[string]map[uuid.UUID]models.Product, len(terms))
 	for _, term := range terms {
 		matchedProducts := make(map[uuid.UUID]models.Product)
 		for _, variant := range productSearchVariants(term) {
@@ -335,25 +332,48 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 				matchedProducts[product.ID] = product
 			}
 		}
-		for id, product := range matchedProducts {
-			if _, exists := productsByID[id]; !exists {
-				productsByID[id] = product
-				matchedTermByID[id] = term
+		productsByTerm[term] = matchedProducts
+	}
+	missingTerms := make([]string, 0)
+	for _, term := range terms {
+		if len(productsByTerm[term]) == 0 {
+			missingTerms = append(missingTerms, term)
+		}
+	}
+	if resolver, ok := s.parser.(llm.CatalogProductResolver); ok && len(missingTerms) > 0 {
+		catalogProducts, catalogErr := s.catalog.SearchProducts(ctx, "", shopID)
+		if catalogErr == nil {
+			productsByCatalogID := make(map[uuid.UUID]models.Product, len(catalogProducts))
+			for _, product := range catalogProducts {
+				productsByCatalogID[product.ID] = product
 			}
-			matchCountByID[id]++
+			for _, term := range missingTerms {
+				productIDs, resolveErr := resolver.ResolveProductMatches(ctx, term, catalogProducts)
+				if resolveErr != nil {
+					continue
+				}
+				for _, productID := range productIDs {
+					product, exists := productsByCatalogID[productID]
+					if !exists {
+						continue
+					}
+					if !productMatchesCriteria(product, criteria) {
+						continue
+					}
+					if productsByTerm[term] == nil {
+						productsByTerm[term] = make(map[uuid.UUID]models.Product)
+					}
+					productsByTerm[term][productID] = product
+				}
+			}
 		}
 	}
 
-	results := make([]models.MatchedProduct, 0, len(productsByID))
-	for id, product := range productsByID {
-		if matchAllTerms && matchCountByID[id] != len(terms) {
-			continue
+	results := make([]models.MatchedProduct, 0)
+	for _, term := range terms {
+		for _, product := range productsByTerm[term] {
+			results = append(results, models.MatchedProduct{Product: product, ShopName: shopNames[product.ShopID], MatchedTerm: term})
 		}
-		matchedTerm := matchedTermByID[id]
-		if criteria.Intent != "compare" && len(criteria.RequestedItems) == 0 {
-			matchedTerm = strings.Join(terms, " ")
-		}
-		results = append(results, models.MatchedProduct{Product: product, ShopName: shopNames[product.ShopID], MatchedTerm: matchedTerm})
 	}
 	sort.SliceStable(results, func(i, j int) bool {
 		if criteria.SortBy == "price_asc" {
@@ -390,7 +410,11 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 	}
 	if (criteria.Intent == "compare" || ((criteria.Intent == "purchase" || criteria.Intent == "schedule") && len(criteria.RequestedItems) <= 1)) && len(results) >= 2 {
 		if comparer, ok := s.parser.(llm.Comparer); ok {
-			comparison, err := comparer.CompareProducts(ctx, req.Request, results)
+			comparisonCandidates := uniqueMatchedProducts(results)
+			if len(comparisonCandidates) < 2 {
+				return searchResponse, nil
+			}
+			comparison, err := comparer.CompareProducts(ctx, req.Request, comparisonCandidates)
 			if err != nil {
 				return models.SearchResponse{}, err
 			}
@@ -398,6 +422,38 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 		}
 	}
 	return searchResponse, nil
+}
+
+func productMatchesCriteria(product models.Product, criteria models.SearchCriteria) bool {
+	if criteria.MinPriceCents != nil && product.PriceCents < *criteria.MinPriceCents {
+		return false
+	}
+	if criteria.MaxPriceCents != nil && product.PriceCents > *criteria.MaxPriceCents {
+		return false
+	}
+	if criteria.MaxTotalCents != nil && product.PriceCents > *criteria.MaxTotalCents {
+		return false
+	}
+	if criteria.Currency != nil && !strings.EqualFold(product.Currency, *criteria.Currency) {
+		return false
+	}
+	if criteria.InStockOnly && product.Stock == 0 {
+		return false
+	}
+	return true
+}
+
+func uniqueMatchedProducts(products []models.MatchedProduct) []models.MatchedProduct {
+	unique := make([]models.MatchedProduct, 0, len(products))
+	seen := make(map[uuid.UUID]struct{}, len(products))
+	for _, product := range products {
+		if _, exists := seen[product.Product.ID]; exists {
+			continue
+		}
+		seen[product.Product.ID] = struct{}{}
+		unique = append(unique, product)
+	}
+	return unique
 }
 
 func resolveHistoryRankedItems(criteria models.SearchCriteria, history []models.PurchaseHistoryEntry) models.SearchCriteria {
@@ -543,20 +599,7 @@ func matchingPurchaseHistory(history []models.PurchaseHistoryEntry, terms []stri
 
 func productSearchVariants(term string) []string {
 	term = strings.TrimSpace(term)
-	variants := make([]string, 0, 8)
-	addVariant := func(value string) {
-		value = strings.TrimSpace(value)
-		if value == "" {
-			return
-		}
-		for _, existing := range variants {
-			if strings.EqualFold(existing, value) {
-				return
-			}
-		}
-		variants = append(variants, value)
-	}
-	addVariant(term)
+	variants := []string{term}
 	words := strings.Fields(term)
 	if len(words) == 0 {
 		return variants
@@ -572,30 +615,9 @@ func productSearchVariants(term string) []string {
 	if singular != last {
 		normalized := append([]string(nil), words...)
 		normalized[len(normalized)-1] = singular
-		addVariant(strings.Join(normalized, " "))
+		variants = append(variants, strings.Join(normalized, " "))
 		if len(words) > 1 {
-			addVariant(singular)
-		}
-	}
-	for _, base := range append([]string(nil), variants...) {
-		normalized := strings.ToLower(strings.ReplaceAll(base, "-", " "))
-		addVariant(normalized)
-		baseWords := strings.Fields(normalized)
-		for i, word := range baseWords {
-			switch word {
-			case "pan", "pans":
-				for _, synonym := range []string{"skillet", "frying pan"} {
-					wordsWithSynonym := append([]string(nil), baseWords[:i]...)
-					wordsWithSynonym = append(wordsWithSynonym, strings.Fields(synonym)...)
-					wordsWithSynonym = append(wordsWithSynonym, baseWords[i+1:]...)
-					addVariant(strings.Join(wordsWithSynonym, " "))
-				}
-			case "skillet", "skillets":
-				wordsWithSynonym := append([]string(nil), baseWords[:i]...)
-				wordsWithSynonym = append(wordsWithSynonym, "pan")
-				wordsWithSynonym = append(wordsWithSynonym, baseWords[i+1:]...)
-				addVariant(strings.Join(wordsWithSynonym, " "))
-			}
+			variants = append(variants, singular)
 		}
 	}
 	return variants
