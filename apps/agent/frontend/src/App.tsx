@@ -27,6 +27,36 @@ const subtractOrderStock = (results: SearchResult['results'], order: Order) => {
   const quantities = new Map(order.items.map((item) => [item.product_id, item.quantity]))
   return results.map((result) => ({ ...result, product: { ...result.product, stock: Math.max(0, result.product.stock - (quantities.get(result.product.id) ?? 0)) } }))
 }
+function initialQuantities(response: SearchResult): Record<string, string> {
+  const quantities: Record<string, string> = {}
+  if (response.action) {
+    for (const item of response.action.order.items) quantities[item.product_id] = String(item.quantity)
+    return quantities
+  }
+
+  const recommendation = response.comparison?.recommended_product_id
+  if (recommendation && response.results.some((result) => result.product.id === recommendation)) {
+    quantities[recommendation] = String(Math.max(1, response.criteria.quantity))
+    return quantities
+  }
+
+  const requestedItems = response.criteria.requested_items ?? []
+  if (requestedItems.length) {
+    for (const requested of requestedItems) {
+      const matches = response.results.filter((result) => result.matched_term.toLowerCase() === requested.search_term.toLowerCase())
+      if (matches.length === 1) {
+        const id = matches[0].product.id
+        quantities[id] = String((Number(quantities[id]) || 0) + requested.quantity)
+      }
+    }
+    return quantities
+  }
+
+  if (response.results.length === 1) {
+    quantities[response.results[0].product.id] = String(Math.max(1, response.criteria.quantity))
+  }
+  return quantities
+}
 
 export default function App() {
   const [apiKey, setApiKey] = useState(readKey)
@@ -82,7 +112,7 @@ export default function App() {
         ...json({ request: prompt.trim(), time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
         headers: { 'Content-Type': 'application/json', ...(apiKey.trim() ? { 'X-Agent-API-Key': apiKey.trim() } : {}), ...(paymentToken.trim() ? { 'X-Payment-Agent-Token': paymentToken.trim() } : {}) },
       })
-      setSearch(result.action ? { ...result, results: subtractOrderStock(result.results, result.action.order) } : result); setSelected({})
+      setSearch(result.action ? { ...result, results: subtractOrderStock(result.results, result.action.order) } : result); setSelected(initialQuantities(result))
       if (result.action) {
         setPurchase({ order: result.action.order, payment: result.action.payment })
         notify('success', result.action.kind === 'schedule' ? 'I found a match and scheduled the payment.' : 'I found a match and completed the purchase.')
