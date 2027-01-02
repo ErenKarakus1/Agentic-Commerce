@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -33,5 +34,19 @@ func TestProtectedPaymentRoutesRejectMissingCredentials(t *testing.T) {
 				t.Fatalf("status = %d, want %d; body=%s", response.Code, http.StatusUnauthorized, response.Body.String())
 			}
 		})
+	}
+}
+
+func TestCreatePaymentRequiresIdempotencyKey(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	RegisterPaymentRoutes(router, nil, "internal-secret")
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/payments", strings.NewReader(`{"order_id":"11111111-1111-4111-8111-111111111111","amount_cents":100,"currency":"USD"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer test-token")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "idempotency_key_required") {
+		t.Fatalf("status/body = %d %s", response.Code, response.Body.String())
 	}
 }

@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -33,6 +34,21 @@ func TestProtectedCatalogRoutesRejectMissingKeys(t *testing.T) {
 				t.Fatalf("status = %d, want %d; body=%s", response.Code, http.StatusUnauthorized, response.Body.String())
 			}
 		})
+	}
+}
+
+func TestCreateOrderRejectsMalformedIdempotencyKey(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	RegisterCatalogRoutes(router, nil, "payment-secret", "admin-secret", "agent-secret")
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/orders", strings.NewReader(`{"items":[{"product_id":"11111111-1111-4111-8111-111111111111","quantity":1}]}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-Ecommerce-Agent-Service-Key", "agent-secret")
+	request.Header.Set("Idempotency-Key", "not-a-uuid")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "Idempotency-Key") {
+		t.Fatalf("status/body = %d %s", response.Code, response.Body.String())
 	}
 }
 

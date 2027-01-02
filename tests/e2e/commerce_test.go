@@ -261,7 +261,7 @@ func TestCommerceJourney(t *testing.T) {
 		return issued.ID, issued.Token
 	}
 
-	_, purchaseToken := issueToken("USD", 20000, 10000)
+	purchaseTokenID, purchaseToken := issueToken("USD", 20000, 10000)
 	var purchased struct {
 		Order struct {
 			ID     string `json:"id"`
@@ -289,8 +289,34 @@ func TestCommerceJourney(t *testing.T) {
 	if repeatedPurchase.Order.ID != purchased.Order.ID || repeatedPurchase.Payment.ID != purchased.Payment.ID {
 		t.Fatalf("idempotent retry returned a different order/payment: first=%#v retry=%#v", purchased, repeatedPurchase)
 	}
+	var tokenSummaries []struct {
+		ID         string `json:"id"`
+		SpentCents int64  `json:"spent_cents"`
+	}
+	provider.call(t, http.MethodGet, "/api/v1/agent-tokens", nil, map[string]string{"X-Payment-Admin-Key": providerAdmin}, &tokenSummaries, http.StatusOK)
+	foundPurchaseToken := false
+	for _, token := range tokenSummaries {
+		if token.ID == purchaseTokenID {
+			foundPurchaseToken = true
+			if token.SpentCents != 1000 {
+				t.Fatalf("payment-token spend after retry = %d cents, want one 1000-cent charge", token.SpentCents)
+			}
+		}
+	}
+	if !foundPurchaseToken {
+		t.Fatalf("purchase token %s was not listed", purchaseTokenID)
+	}
 	conflictBody := map[string]any{"items": []any{map[string]any{"product_id": product.ID, "quantity": 1}}, "currency": "USD"}
 	agent.call(t, http.MethodPost, "/api/v1/purchases", conflictBody, purchaseHeaders, nil, http.StatusConflict)
+	providerConflictStatus, providerConflict, providerErr := provider.raw(http.MethodPost, "/api/v1/payments", map[string]any{"order_id": purchased.Order.ID, "amount_cents": 500, "currency": "USD"}, map[string]string{"Authorization": "Bearer " + purchaseToken, "Idempotency-Key": purchaseKey})
+	if providerErr != nil {
+		t.Fatalf("provider idempotency conflict request: %v", providerErr)
+	}
+	var providerConflictBody map[string]any
+	_ = json.Unmarshal(providerConflict, &providerConflictBody)
+	if code, _ := providerConflictBody["code"].(string); providerConflictStatus != http.StatusConflict || code != "idempotency_key_reused" {
+		t.Fatalf("provider idempotency mismatch = status %d body=%s", providerConflictStatus, providerConflict)
+	}
 	if purchased.Order.ID == "" || purchased.Payment.ID == "" || purchased.Payment.Status != "succeeded" {
 		t.Fatalf("purchase was not confirmed: %#v", purchased)
 	}
