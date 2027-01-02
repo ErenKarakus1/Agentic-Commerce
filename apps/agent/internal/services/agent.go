@@ -263,7 +263,7 @@ func (s *AgentService) Search(ctx context.Context, req models.SearchRequest) (mo
 	if err != nil {
 		return models.SearchResponse{}, err
 	}
-	criteria = resolveHistoryRankedItems(criteria, history)
+	criteria = resolveHistoryReferences(criteria, req.Request, history)
 	if criteria.Intent == "history" {
 		return models.SearchResponse{
 			Criteria:        criteria,
@@ -513,6 +513,45 @@ func resolveHistoryRankedItems(criteria models.SearchCriteria, history []models.
 	return criteria
 }
 
+func resolveHistoryReferences(criteria models.SearchCriteria, requestText string, history []models.PurchaseHistoryEntry) models.SearchCriteria {
+	criteria = resolveHistoryRankedItems(criteria, history)
+	if len(history) == 0 || !refersToPurchaseHistory(requestText) {
+		return criteria
+	}
+	request := strings.ToLower(requestText)
+	lastReference := strings.Contains(request, "last time") || strings.Contains(request, "the one i bought") || strings.Contains(request, "the one i purchased")
+	if !lastReference {
+		return criteria
+	}
+	categoryTerms := historicalCategoryTerms(request)
+	for _, entry := range history {
+		for _, item := range entry.Items {
+			name := strings.TrimSpace(item.ProductName)
+			if name == "" || !historicalCategoryMatches(name, categoryTerms) {
+				continue
+			}
+			if len(criteria.RequestedItems) > 0 {
+				requestedIndex := 0
+				for i, requested := range criteria.RequestedItems {
+					if historicalCategoryMatches(requested.SearchTerm, categoryTerms) {
+						requestedIndex = i
+						break
+					}
+				}
+				criteria.RequestedItems[requestedIndex].SearchTerm = name
+				criteria.SearchTerms = make([]string, 0, len(criteria.RequestedItems))
+				for _, requested := range criteria.RequestedItems {
+					criteria.SearchTerms = append(criteria.SearchTerms, requested.SearchTerm)
+				}
+			} else {
+				criteria.SearchTerms = []string{name}
+			}
+			return criteria
+		}
+	}
+	return criteria
+}
+
 func historicalCategoryTerms(phrase string) []string {
 	ignored := map[string]struct{}{
 		"most": {}, "expensive": {}, "priciest": {}, "highest": {}, "priced": {}, "price": {},
@@ -520,6 +559,8 @@ func historicalCategoryTerms(phrase string) []string {
 		"purchase": {}, "purchases": {}, "bought": {}, "buy": {}, "last": {}, "time": {}, "the": {},
 		"i": {}, "my": {}, "of": {}, "a": {}, "an": {}, "one": {}, "that": {}, "was": {}, "were": {},
 		"have": {}, "did": {}, "ever": {}, "item": {}, "items": {}, "product": {}, "products": {},
+		"find": {}, "show": {}, "list": {}, "compare": {}, "same": {}, "like": {}, "similar": {},
+		"best": {}, "good": {}, "kind": {}, "type": {}, "again": {}, "order": {}, "get": {},
 	}
 	terms := make([]string, 0)
 	for _, word := range strings.FieldsFunc(phrase, func(r rune) bool { return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) }) {

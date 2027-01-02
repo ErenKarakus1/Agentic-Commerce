@@ -140,3 +140,31 @@ func TestResolveHistoryRankedItemsCanChooseCheapestAndLeavesUnknownCategoryAlone
 		t.Fatalf("unmatched category was rewritten to %q", got.RequestedItems[0].SearchTerm)
 	}
 }
+
+func TestResolveHistoryReferencesUsesMostRecentMatchingItem(t *testing.T) {
+	history := []models.PurchaseHistoryEntry{
+		{Currency: "USD", Items: []models.OrderItem{{ProductName: "Carbon Steel Frying Pan", Quantity: 1, UnitPriceCents: 4200}}},
+		{Currency: "USD", Items: []models.OrderItem{{ProductName: "Stainless Steel Everyday Frying Pan", Quantity: 1, UnitPriceCents: 3800}}},
+		{Currency: "USD", Items: []models.OrderItem{{ProductName: "10-Inch Cast Iron Skillet", Quantity: 1, UnitPriceCents: 3200}}},
+	}
+	criteria := models.SearchCriteria{
+		Intent:         "purchase",
+		Quantity:       1,
+		SearchTerms:    []string{"10-Inch Cast Iron Skillet"},
+		RequestedItems: []models.RequestedSearchItem{{SearchTerm: "10-Inch Cast Iron Skillet", Quantity: 1}},
+	}
+
+	got := resolveHistoryReferences(criteria, "Buy the same pan I bought last time", history)
+	if got.RequestedItems[0].SearchTerm != "Carbon Steel Frying Pan" || got.SearchTerms[0] != "Carbon Steel Frying Pan" {
+		t.Fatalf("last pan reference = %#v, want newest matching product", got)
+	}
+}
+
+func TestResolveHistoryReferencesUsesNewestItemForSearch(t *testing.T) {
+	history := []models.PurchaseHistoryEntry{{Items: []models.OrderItem{{ProductName: "Carbon Steel Frying Pan", Quantity: 1}}}}
+	criteria := models.SearchCriteria{Intent: "search", Quantity: 1, SearchTerms: []string{"cast iron skillet"}}
+	got := resolveHistoryReferences(criteria, "Find a pan like the one I bought last time", history)
+	if len(got.SearchTerms) != 1 || got.SearchTerms[0] != "Carbon Steel Frying Pan" {
+		t.Fatalf("history search reference = %#v, want newest matching product", got.SearchTerms)
+	}
+}
