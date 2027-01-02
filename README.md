@@ -143,7 +143,15 @@ sequenceDiagram
         UI-->>Shopper: Show failure reason
     end
 
-    Note over UI,Provider: A same-key retry returns the original order and payment; changed purchase details conflict.
+    opt Retry the same purchase with the same key
+        UI->>Agent: Retry purchase with the same Idempotency-Key
+        Agent->>Ecommerce: Return the existing order
+        Agent->>Provider: Retry payment with the same key
+        Provider-->>Agent: Return the existing payment
+    end
+    opt Reuse the key with changed purchase details
+        Agent-->>UI: Reject the request with 409 Conflict
+    end
 ```
 
 ### Scheduled payment lifecycle
